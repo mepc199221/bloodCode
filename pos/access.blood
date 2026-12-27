@@ -1,0 +1,88 @@
+namespace pos
+
+// Usuarios opcionales y sesiones. Sin usuarios, la caja no pide clave.
+// Criptografía de Blood sin auditar y sin HTTPS: solo para uso local.
+
+pub const SESSION_SECONDS: i64 = 28800
+
+fn hex(data: Vec<u8>) -> str {
+    let digits: str = "0123456789abcdef"
+    let out: str = ""
+    for b in data {
+        let high = (b / 16).to_u64()
+        let low = (b % 16).to_u64()
+        out.push(digits[high..high + 1])
+        out.push(digits[low..low + 1])
+    }
+    out
+}
+
+fn password_hash(password: str, salt: str) -> str fails { std.crypto.Argon2Error } {
+    hex(std.crypto.argon2id(std.bytes.of_str(password), std.bytes.of_str(salt), 19456, 2, 1, 32)?)
+}
+
+pub fn now_seconds() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1_000_000_000
+}
+
+pub fn has_users() -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT COUNT(*) FROM users".scalar<i64>()? > 0
+}
+
+// Devuelve el problema de un usuario nuevo, o "" si sirve.
+pub fn user_problem(name: str, password: str) -> str {
+    let ok = name.len() >= 3 && name.len() <= 30
+    for k in 0..name.len() {
+        let b = name.byte(k)
+        if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57)) { ok = false }
+    }
+    if !ok { return "El usuario lleva de 3 a 30 letras minúsculas o números." }
+    if password.len() < 8 || password.len() > 100 { return "La clave lleva de 8 a 100 caracteres." }
+    ""
+}
+
+pub fn create_user(name: str, password: str) -> str needs { sql.Db, std.sys.Random } fails { sql.Error, std.os.Errno, std.crypto.Argon2Error } {
+    let problem = user_problem(name, password)
+    if !problem.is_empty() { return problem }
+    let salt = hex(std.sys.Random.bytes(16)?)
+    let hash = password_hash(password, salt)?
+    let n = name.clone()
+    let added = sql"INSERT INTO users(name, salt, hash) VALUES($n, $salt, $hash) ON CONFLICT DO NOTHING".exec()?
+    if added == 1 { "" } else { "Ese usuario ya existe." }
+}
+
+// Devuelve el identificador de sesión si la clave coincide.
+pub fn login(name: str, password: str) -> Option<str> needs { sql.Db, std.sys.Random, std.sys.Clock } fails { sql.Error, std.os.Errno, std.crypto.Argon2Error } {
+    let n = name.clone()
+    let salt = sql"SELECT salt FROM users WHERE name = $n".scalar_opt<str>()?
+    let m = name.clone()
+    let stored = sql"SELECT hash FROM users WHERE name = $m".scalar_opt<str>()?
+    // Se calcula siempre, para tardar lo mismo exista o no el usuario.
+    let used: str = salt ?? "sin-usuario-0000"
+    let hash = password_hash(password, used)?
+    let expected: str = stored ?? ""
+    if !std.crypto.ct_eq(std.bytes.of_str(hash), std.bytes.of_str(expected)) { return .None }
+    let token = hex(std.sys.Random.bytes(32)?)
+    let t = token.clone()
+    let u = name.clone()
+    let expires = now_seconds() + SESSION_SECONDS
+    let _ = sql"INSERT INTO sessions(token, name, expires) VALUES($t, $u, $expires)".exec()?
+    .Some(token)
+}
+
+pub fn session_user(token: str) -> Option<str> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let t = token.clone()
+    let now = now_seconds()
+    sql"SELECT name FROM sessions WHERE token = $t AND expires > $now".scalar_opt<str>()?
+}
+
+pub fn logout(token: str) needs { sql.Db } fails { sql.Error } {
+    let t = token.clone()
+    let _ = sql"DELETE FROM sessions WHERE token = $t".exec()?
+}
+
+// Borra usuarios y sesiones: la caja vuelve a abrir sin clave.
+pub fn disable_access() needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM sessions".exec()?
+    let _ = sql"DELETE FROM users".exec()?
+}

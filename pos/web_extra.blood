@@ -1,0 +1,126 @@
+namespace pos.web
+
+// Rutas y pantallas añadidas: stock, comprobante, cierre, CSV, precios y acceso.
+
+fn cookie_value(header: str, name: str) -> str {
+    let value: str = ""
+    let key = "$name="
+    for part in header.split(";") {
+        let item = part.trim()
+        if item.starts_with(key) { value.push(item[key.len()..item.len()]) }
+    }
+    value
+}
+
+fn session_cookie(token: str, seconds: i64) -> str {
+    "pos_session=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=$seconds"
+}
+
+pub fn login_page(message: str) -> str {
+    let s: str = "<h1>Entrar</h1>"
+    s.push(error_box(message))
+    s.push("<form class=\"panel\" method=\"post\" action=\"/login\"><p><label for=\"name\">Usuario</label><br><input id=\"name\" name=\"name\" autocomplete=\"username\" required></p><p><label for=\"password\">Clave</label><br><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required></p><button type=\"submit\">Entrar</button></form>")
+    layout("", "Entrar", "Sin sesión", false, s)
+}
+
+pub fn users_page(open: bool, user: str, mode: str, message: str) -> str {
+    let s: str = "<h1>Usuarios</h1><p class=\"note\">Solo para uso en este equipo: la conexión no usa HTTPS y la criptografía de Blood no está auditada.</p>"
+    s.push(error_box(message))
+    if open {
+        s.push("<p>La caja está abierta. Al crear el primer usuario, pedirá clave.</p>")
+    } else {
+        s.push("<p>Has entrado como <strong>${escape_html(user)}</strong>.</p>")
+    }
+    s.push("<form class=\"panel\" method=\"post\" action=\"/users\"><h2>Nuevo usuario</h2><p><label for=\"name\">Usuario nuevo</label><br><input id=\"name\" name=\"name\" autocomplete=\"off\" required></p><p><label for=\"password\">Clave nueva</label><br><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required></p><button type=\"submit\">Crear usuario</button></form>")
+    if !open {
+        s.push("<div class=\"buttons\"><form method=\"post\" action=\"/logout\"><button type=\"submit\">Salir</button></form><form method=\"post\" action=\"/users/disable\"><button class=\"plain\" type=\"submit\">Borrar usuarios y abrir la caja</button></form></div>")
+    }
+    layout("/users", "Usuarios", mode, false, s)
+}
+
+pub fn close_page(close: pos.DayClose, mode: str) -> str {
+    let s: str = "<h1>Cierre de caja</h1><form class=\"panel\" method=\"get\" action=\"/close\"><label for=\"day\">Día (UTC)</label> <input id=\"day\" name=\"day\" type=\"date\" value=\"${close.day}\"> <button type=\"submit\">Ver</button></form>"
+    let total = close.card_total + close.qr_total
+    s.push("<div class=\"panel\"><table id=\"close\"><thead><tr><th>Medio</th><th class=\"num\">Ventas</th><th class=\"num\">Total</th></tr></thead><tbody>")
+    s.push("<tr><td>Tarjeta</td><td class=\"num\">${close.card_count}</td><td class=\"num\">${pos.pesos(close.card_total.to_u64())}</td></tr>")
+    s.push("<tr><td>QR</td><td class=\"num\">${close.qr_count}</td><td class=\"num\">${pos.pesos(close.qr_total.to_u64())}</td></tr>")
+    s.push("<tr><th>Total del día</th><th class=\"num\">${close.card_count + close.qr_count}</th><th class=\"num\" id=\"day-total\">${pos.pesos(total.to_u64())}</th></tr></tbody></table>")
+    s.push("<p class=\"note\">Cobros sin pagar ese día (rechazados, cancelados o pendientes): ${close.unpaid_count}. <a href=\"/sales.csv\">Descargar todas las ventas en CSV</a></p></div>")
+    layout("/close", "Cierre", mode, false, s)
+}
+
+// Página suelta, pensada para imprimir con Ctrl+P.
+pub fn receipt_page(sale: pos.Sale, lines: Vec<pos.Line>) -> str {
+    let s: str = "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Comprobante ${sale.id}</title><style>body{font:14px/1.4 Consolas,monospace;max-width:22rem;margin:1rem auto;padding:0 1rem}table{width:100%;border-collapse:collapse}td{padding:.2rem 0;vertical-align:top}.num{text-align:right}h1{font-size:1.1rem;text-align:center}hr{border:0;border-top:1px dashed #000}@media print{a{display:none}}</style></head><body><h1>Caja en Blood</h1>"
+    s.push("<p>Venta ${sale.id}<br>${sale.created}<br>${method_name(sale.method)} · ${status_name(sale.status)}</p><hr><table>")
+    for l in lines {
+        s.push("<tr><td>${l.quantity} × ${escape_html(l.name)}</td><td class=\"num\">${pos.pesos((l.price * l.quantity).to_u64())}</td></tr>")
+    }
+    s.push("</table><hr><table><tr><td><strong>Total</strong></td><td class=\"num\"><strong>${pos.pesos(sale.total.to_u64())}</strong></td></tr></table><p><strong>No es una boleta ni un documento tributario.</strong> Práctica en modo de prueba.</p><p><a href=\"/sales/${sale.id}\">Volver</a> · Imprime con Ctrl+P</p></body></html>")
+    s
+}
+
+fn receipt(id: i64) -> http.Response needs { sql.Db } fails { sql.Error } {
+    if pos.sale(id)? is .Some(sale) { return html(200, receipt_page(sale, pos.sale_lines(id)?)) }
+    plain(404, "No existe esa venta.\n")
+}
+
+fn save_stock(body: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let code = field(body, "code")
+    let text = field(body, "quantity")
+    if text.is_empty() {
+        pos.set_stock(code, .None)?
+    } else {
+        let n: u64 = std.num.parse_u64(text) ?? 1000001
+        if n <= 1000000 { pos.set_stock(code, .Some(n.to_i64()))? }
+    }
+    redirect("/catalog")
+}
+
+fn store_series(store: str) -> u64 {
+    if store == "easy" { 21 } else { 22 }
+}
+
+fn apply_prices(store: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Fs } fails { sql.Error } {
+    if store != "easy" && store != "sodimac" { return plain(400, "Tienda desconocida.\n") }
+    let message: str = ""
+    try {
+        let text = std.sys.Fs.read_text("/import/$store/listing.json")?
+        let changed = pos.apply_price_updates(store_series(store), text)?
+        message.push("Precios actualizados: $changed.")
+    } catch {
+        _ => message.push("No se pudo leer el listado.")
+    }
+    html(200, catalog_page(pos.products()?, pos.Payments.mode(), message, ""))
+}
+
+fn do_login(body: str) -> http.Response needs { sql.Db, std.sys.Random, std.sys.Clock } fails { sql.Error } {
+    try {
+        if pos.login(field(body, "name"), field(body, "password"))? is .Some(token) {
+            return redirect("/dashboard").with_header("set-cookie", session_cookie(token, pos.SESSION_SECONDS))
+        }
+        html(401, login_page("Usuario o clave incorrectos."))
+    } catch {
+        _ => plain(500, "No se pudo comprobar la clave.\n")
+    }
+}
+
+fn add_user(body: str, token: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Random, std.sys.Clock } fails { sql.Error } {
+    let name = field(body, "name")
+    let password = field(body, "password")
+    let first = !pos.has_users()?
+    try {
+        let problem = pos.create_user(name, password)?
+        if !problem.is_empty() {
+            let user: str = pos.session_user(token)? ?? ""
+            return html(400, users_page(first, user, pos.Payments.mode(), problem))
+        }
+        // Quien crea el primer usuario entra con él, para no quedarse fuera.
+        if first {
+            if pos.login(name, password)? is .Some(t) { return redirect("/users").with_header("set-cookie", session_cookie(t, pos.SESSION_SECONDS)) }
+        }
+        redirect("/users")
+    } catch {
+        _ => plain(500, "No se pudo crear el usuario.\n")
+    }
+}

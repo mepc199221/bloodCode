@@ -231,6 +231,7 @@ fn run_crawl(f: CrawlForm) -> http.Response needs { std.sys.Fs, std.sys.Clock, s
     let failed = false
     try {
         crawler.save(res.records, "output")?
+        let _ = crawler.record_history(res.records, "output")?
     } catch {
         _ => failed = true
     }
@@ -253,6 +254,8 @@ pub layer Web: http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.
         b.add(.Get, "/tutorial", 4)?
         b.add(.Get, "/captures", 5)?
         b.add(.Get, "/captures/{id}/{file}", 6)?
+        b.add(.Get, "/history", 7)?
+        b.add(.Get, "/compare", 8)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -275,6 +278,17 @@ pub layer Web: http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.
             4 => respond_html(200, tutorial())
             5 => respond_html(200, history())
             6 => view_capture(req.param(0) ?? "", req.param(1) ?? "")
+            7 => history_view()
+            8 => {
+                let query: str = ""
+                try {
+                    query.push(std.bytes.to_str(req.query())?)
+                } catch {
+                    _ => query.clear()
+                }
+                let pairs = http.Form.parse(query)
+                respond_html(200, compare_page(form_value(pairs, "a"), form_value(pairs, "b")))
+            }
             _ => respond_html(200, page(CrawlForm {}, ""))
         }
     }

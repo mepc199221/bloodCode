@@ -1,0 +1,86 @@
+namespace pos
+
+test "stock limits the cart and is taken once when paid" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory, Simulator } {
+        try {
+            setup()?
+            let code = products()?[0].code.clone()
+            set_stock(code, .Some(2))?
+            let a = add_to_cart(code)?
+            let b = add_to_cart(code)?
+            let c = add_to_cart(code)?
+            assert a && b && !c
+            let number = cart_number()?
+            let _ = pay(number, "approved")?
+            let _ = pay(number, "approved")?
+            assert (stock_of(code)? ?? 99i64) == 0
+            let d = add_to_cart(code)?
+            assert !d
+        } catch {
+            _ => { assert false }
+        }
+    }
+    }
+}
+
+test "daily close adds only paid sales of that day" {
+    let list: Vec<Sale> = []
+    let rows: [(str, str, str); 4] = [("2026-12-27T10:00:00Z", "approved", "paid"), ("2026-12-27T11:00:00Z", "qr", "paid"), ("2026-12-27T12:00:00Z", "declined", "declined"), ("2026-12-26T10:00:00Z", "qr", "paid")]
+    for i in 0..4u64 {
+        let (created, method, status) = rows[i]
+        list.push(Sale { id: 1, created: created.clone(), total: 100, method: method.clone(), status: status.clone(), provider_id: "=x", url: "", millis: 0, cart: 1, detail: "" })
+    }
+    let close = close_of(list, "2026-12-27")
+    assert close.card_total == 100 && close.qr_total == 100 && close.unpaid_count == 1
+    assert is_day("2026-12-27") && !is_day("2026/12/27")
+    assert sales_csv(list).contains("\"'=x\"")
+}
+
+test "price updates are previewed before being applied" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory } {
+        try {
+            setup()?
+            let _ = import_listing(21, r#"[{"title":"A","price":100,"url":"u1"}]"#)?
+            let newer = r#"[{"title":"A","price":150,"url":"u1"}]"#
+            let preview = price_updates(21, newer)?
+            assert preview.len() == 1 && preview[0].current == 100 && preview[0].listed == 150
+            let again = price_updates(21, newer)?
+            assert again.len() == 1
+            let changed = apply_price_updates(21, newer)?
+            assert changed == 1 && price_updates(21, newer)?.len() == 0
+        } catch {
+            _ => { assert false }
+        }
+    }
+    }
+}
+
+test "passwords open a session and wrong ones do not" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory } {
+        try {
+            setup()?
+            assert !has_users()?
+            assert create_user("ana", "clave-segura-1")?.is_empty()
+            assert has_users()?
+            assert login("ana", "otra-clave-000")? is .None
+            assert login("nadie", "clave-segura-1")? is .None
+            let token: str = login("ana", "clave-segura-1")? ?? ""
+            let who: str = session_user(token)? ?? ""
+            assert who == "ana"
+            logout(token)?
+            assert session_user(token)? is .None
+        } catch {
+            _ => { assert false }
+        }
+    }
+    }
+}
+
+test "rejects weak users" {
+    assert !user_problem("Ana", "clave-segura-1").is_empty()
+    assert !user_problem("ana", "corta").is_empty()
+    assert user_problem("ana", "clave-segura-1").is_empty()
+}

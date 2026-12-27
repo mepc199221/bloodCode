@@ -19,6 +19,7 @@ pub fn main() fails { sql.Error, std.sys.IoError } {
         }
         for a in res.warnings { std.sys.Stdio.write_out("aviso: $a\n")? }
         save(res.records, "output")?
+        let _ = record_history(res.records, "output")?
         let id = save_captures(res, options.start, "captures")?
         std.sys.Stdio.write_out("capturas en captures/$id/\n")?
         std.sys.Stdio.write_out("${res.records.len()} registros de ${res.visited.len()} páginas, guardados en output/\n")?

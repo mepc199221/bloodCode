@@ -17,7 +17,7 @@ a{color:var(--crimson);text-underline-offset:3px}
 .header>div,main{max-width:70rem;margin:0 auto;padding:0 1.25rem}
 .header>div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 2rem}
 .brand{font:700 1.25rem var(--serif);margin:.9rem 0}
-.header nav{display:flex;gap:1.5rem}
+.header nav{display:flex;flex-wrap:wrap;gap:0 1.5rem}
 .header nav a{color:var(--text);text-decoration:none;padding:1rem 0;border-bottom:3px solid transparent}
 .header nav a[aria-current]{border-color:var(--crimson);font-weight:600}
 main{padding-top:2.5rem;padding-bottom:4rem}
@@ -35,6 +35,7 @@ legend{font:700 1.25rem var(--serif);padding:0;margin-bottom:.5rem}
 .wide{grid-column:1/-1}
 label{display:block;margin-top:.8rem;font-weight:600;font-size:.9rem}
 input{width:100%;font:inherit;padding:.45rem .1rem;border:0;border-bottom:2px solid #7c8f93;border-radius:0;background:transparent;color:inherit}
+select{font:inherit;padding:.45rem;margin-right:1rem;max-width:100%}
 input:focus{border-color:var(--crimson)}
 small{display:block;color:var(--muted);font-size:.8rem;line-height:1.45;margin-top:.25rem}
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:1.25rem;margin-top:1.75rem}
@@ -81,6 +82,8 @@ pub fn layout(current: str, title: str, body: str) -> str {
     s.push(link("/", "Laboratorio", current))
     s.push(link("/tutorial", "Tutorial", current))
     s.push(link("/captures", "Capturas", current))
+    s.push(link("/history", "Historial", current))
+    s.push(link("/compare", "Comparar", current))
     s.push(link("/videos/index.html", "Videos", current))
     s.push("</nav></div></header><main>")
     s.push(body)

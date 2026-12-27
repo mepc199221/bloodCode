@@ -44,6 +44,7 @@ pub fn sale_page(sale: pos.Sale, lines: Vec<pos.Line>, mode: str, message: str) 
         s.push("<form method=\"post\" action=\"/sales/${sale.id}/cancel\"><button class=\"plain\" type=\"submit\">Cancelar cobro</button></form>")
     } else {
         s.push("<h2>Siguiente</h2><p><a href=\"/\">Volver a la caja</a></p>")
+        if sale.status == "paid" { s.push("<p><a href=\"/sales/${sale.id}/receipt\">Ver comprobante</a></p>") }
     }
     s.push("</section></div>")
     layout("/sales", "Venta", mode, waiting, s)
@@ -63,12 +64,22 @@ pub fn sales_page(sales: Vec<pos.Sale>, mode: str) -> str {
     layout("/sales", "Ventas", mode, false, s)
 }
 
+fn stock_text(code: str) -> str needs { sql.Db } {
+    let text: str = ""
+    try {
+        if pos.stock_of(code)? is .Some(q) { text.push("$q") }
+    } catch {
+        _ => text.clear()
+    }
+    text
+}
+
 // ¿El producto coincide con lo buscado? Una búsqueda vacía coincide con todo.
 pub fn matches(name: str, code: str, query: str) -> bool {
     query.is_empty() || std.text.lower(name).contains(std.text.lower(query)) || code.contains(query)
 }
 
-pub fn catalog_page(products: Vec<pos.Product>, mode: str, message: str, query: str) -> str {
+pub fn catalog_page(products: Vec<pos.Product>, mode: str, message: str, query: str) -> str needs { sql.Db } {
     let s: str = "<h1>Catálogo</h1>"
     if !message.is_empty() { s.push("<p class=\"panel\" role=\"status\">${escape_html(message)}</p>") }
     s.push("<form class=\"panel\" method=\"post\" action=\"/catalog/import\">Importar lo que obtuvo el rastreador: <select name=\"store\" aria-label=\"Tienda\"><option value=\"easy\">Easy</option><option value=\"sodimac\">Sodimac</option></select> <button type=\"submit\">Importar</button></form>")
@@ -76,12 +87,12 @@ pub fn catalog_page(products: Vec<pos.Product>, mode: str, message: str, query: 
     let rows: str = ""
     for p in products {
         if !matches(p.name, p.code, query) { continue }
-        rows.push("<tr><td><code>${p.code}</code></td><td>${escape_html(p.name)}</td><td class=\"num\">${pos.pesos(p.price.to_u64())}</td><td class=\"num\"><form method=\"post\" action=\"/scan\"><input type=\"hidden\" name=\"code\" value=\"${p.code}\"><button class=\"plain small\" type=\"submit\">Al carrito</button></form></td></tr>")
+        rows.push("<tr><td><code>${p.code}</code></td><td>${escape_html(p.name)}</td><td class=\"num\">${pos.pesos(p.price.to_u64())}</td><td><form class=\"stock\" method=\"post\" action=\"/catalog/stock\"><input type=\"hidden\" name=\"code\" value=\"${p.code}\"><input type=\"number\" name=\"quantity\" min=\"0\" max=\"1000000\" value=\"${stock_text(p.code)}\" placeholder=\"sin control\" aria-label=\"Stock de ${escape_html(p.name)}\"><button class=\"plain small\" type=\"submit\">Guardar</button></form></td><td class=\"num\"><form method=\"post\" action=\"/scan\"><input type=\"hidden\" name=\"code\" value=\"${p.code}\"><button class=\"plain small\" type=\"submit\">Al carrito</button></form></td></tr>")
     }
     if rows.is_empty() {
         s.push("<p class=\"panel\">No hay productos que coincidan.</p>")
     } else {
-        s.push("<div class=\"panel\"><table><thead><tr><th>Código</th><th>Producto</th><th class=\"num\">Precio</th><th></th></tr></thead><tbody>")
+        s.push("<div class=\"panel\"><table><thead><tr><th>Código</th><th>Producto</th><th class=\"num\">Precio</th><th>Stock</th><th></th></tr></thead><tbody>")
         s.push(rows)
         s.push("</tbody></table></div>")
     }
