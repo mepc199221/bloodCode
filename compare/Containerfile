@@ -1,0 +1,29 @@
+# 1. Lógica en Blood, compilada a WebAssembly.
+FROM localhost/blood:0.0.23 AS wasm
+COPY wasm/ /work/
+WORKDIR /work
+RUN blood test && blood build pricing.main --target wasm32-unknown-unknown --emit cdylib -o /pricing.wasm
+
+# 2. Interfaz Preact.
+FROM docker.io/library/node:24-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+COPY --from=wasm /pricing.wasm public/pricing.wasm
+RUN npx vite build
+
+# 3. API en Go, sin CGO.
+FROM docker.io/library/golang:1.26-alpine AS api
+WORKDIR /src
+COPY api/go.mod api/go.sum ./
+RUN go mod download
+COPY api/ ./
+RUN CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go build -o /compare .
+
+FROM scratch
+# Directorio temporal para la copia de la base.
+COPY --from=api /tmp /tmp
+COPY --from=api /compare /compare
+COPY --from=web /web/dist /web
+ENTRYPOINT ["/compare"]

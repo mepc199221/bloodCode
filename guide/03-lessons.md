@@ -1,6 +1,6 @@
 # Lecciones de Blood con el rastreador
 
-Seis lecciones y una opcional. En cada una: lees el código, ejecutas una prueba y resuelves un ejercicio.
+Seis lecciones, una opcional y cinco de ampliación. En cada una: lees el código, ejecutas una prueba y resuelves un ejercicio.
 
 ## Cómo ejecutar
 
@@ -122,3 +122,43 @@ En [Blood Code](https://bloodcode.dev/), versión fija `v1.3.0`:
 
 - [`src/branch_pull.blood`](https://github.com/decocereus/blood-code/blob/v1.3.0/src/branch_pull.blood): `struct`, `@derive(std.Json)`, `Map`, `Option` e `if ... is .Some(b)`.
 - [`src/app_notices_tests.blood`](https://github.com/decocereus/blood-code/blob/v1.3.0/src/app_notices_tests.blood): bloques `test` sobre el comportamiento de una app.
+
+---
+
+## Segunda parte: datos en el tiempo y reglas de negocio
+
+Cada ejercicio se prueba igual que los anteriores: edita el archivo en `exercises/pending/` y ejecuta `blood test -k e8` (cambia el número).
+
+### 8. `enum` y `match`
+
+Un `enum` es un valor que puede ser una de varias formas, y cada una puede llevar datos. `match` obliga a tratar todas: si añades un estado nuevo, el compilador señala dónde falta.
+
+```blood
+pub enum Status { Pending, Paid { amount: u64 }, Declined { reason: str } }
+```
+
+**Ejercicio `e8`:** describe cada estado.
+
+### 9. `Map`
+
+Un `Map` guarda pares de clave y valor. `get_cloned` devuelve un `Option`, así que `?? 0u64` da el valor cuando la clave no está.
+
+**Ejercicio `e9`:** cuenta unidades por nombre.
+
+### 10. Genéricos
+
+`fn count_if<T>(...)` funciona con cualquier tipo. La condición se pasa como función: `count_if(prices) { p => p > 1000 }`.
+
+**Ejercicio `e10`:** cuenta lo que cumpla la condición.
+
+### 11. Historial de precios
+
+El rastreador guarda un precio solo cuando cambia: mira [`history.blood`](../crawler/history.blood) y la pantalla <http://127.0.0.1:8081/history>. `changes_of` recorre las filas ordenadas y compara cada una con la anterior.
+
+**Ejercicio `e11`:** calcula las diferencias. **Para verlo funcionar:** rastrea, cambia un precio en `site/index.html` y rastrea otra vez.
+
+### 12. Stock
+
+La caja no deja vender más de lo que hay: mira [`stock.blood`](../pos/stock.blood). Un error con datos (`NoStock { available }`) permite decir cuánto quedaba.
+
+**Ejercicio `e12`:** vende o falla.

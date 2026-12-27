@@ -1,0 +1,11 @@
+namespace exercises.e11
+
+// Diferencias entre precios consecutivos; los que no cambian se omiten.
+pub fn changes(prices: Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for i in 1u64..prices.len() {
+        let delta = prices[i] - prices[i - 1]
+        if delta != 0 { out.push(delta) }
+    }
+    out
+}

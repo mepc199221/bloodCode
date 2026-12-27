@@ -97,6 +97,8 @@ const crawler = {
     { chapter: 'Capturas', text: 'Todo se guarda en formato JSON, en una carpeta por rastreo, para revisarlo después.', act: open(`${CRAWLER}/captures`) },
     { chapter: 'Tutorial', text: 'El tutorial enseña a crear tu propio módulo en siete pasos.', act: open(`${CRAWLER}/tutorial`) },
     { chapter: 'Tutorial', text: 'Cada paso termina con un resultado que puedes comprobar.', act: scrollTo('#step4') },
+    { chapter: 'Historial', text: 'El historial guarda un precio solo cuando cambia, y muestra cuánto subió o bajó.', act: open(`${CRAWLER}/history`) },
+    { chapter: 'Comparar', text: 'En comparar eliges dos capturas y ves estado, tiempo y tamaño de cada dirección.', act: async (page) => { await page.goto(`${CRAWLER}/compare`); await page.locator('#comparison').evaluate((e) => e.scrollIntoView()); } },
     { chapter: 'Límites', text: 'Si un sitio responde con un captcha o bloquea la petición, el rastreador se detiene. No intenta saltarlo.', act: show('Cuando hay un bloqueo', code('crawler/crawl.blood', 'if detect_block(page.status, page.body) is .Some(reason) {\n    res.warnings.push("$url: $reason. El rastreo se detiene; no se intenta saltar la protección.")\n    break\n}')) },
   ],
 };
@@ -113,6 +115,10 @@ const register = {
     { chapter: 'Cobro con QR', text: 'Con el simulador, esta es la pantalla que vería el comprador. Pulsa Pagar.', act: async (page, state) => { state.sale = page.url(); await page.goto(await page.locator('#pay-link').getAttribute('href')); } },
     { chapter: 'Cobro con QR', text: 'La caja se entera del pago y la venta queda como pagada.', act: async (page, state) => { await page.getByRole('button', { name: 'Pagar' }).click(); await page.waitForLoadState(); await page.goto(state.sale); } },
     { chapter: 'Tarjeta rechazada', text: 'También puedes probar un rechazo. El carrito se conserva para intentar de nuevo.', act: async (page) => { await scanFirst(page); await page.getByRole('button', { name: 'Tarjeta rechazada' }).click(); await page.waitForLoadState(); } },
+    { chapter: 'Comprobante', text: 'Cada venta pagada tiene un comprobante para imprimir. No es un documento tributario.', act: async (page) => { await emptyCart(page); await scanFirst(page); await page.getByRole('button', { name: 'Tarjeta aprobada' }).click(); await page.getByRole('link', { name: 'Ver comprobante' }).click(); } },
+    { chapter: 'Stock', text: 'En el catálogo puedes fijar el stock. Con stock cero, la caja no deja agregar el producto.', act: open(`${POS}/catalog`) },
+    { chapter: 'Cierre', text: 'El cierre de caja suma las ventas pagadas del día y permite descargarlas en un archivo CSV.', act: open(`${POS}/close`) },
+    { chapter: 'Usuarios', text: 'Si creas un usuario, la caja pide clave. Es solo para uso en tu equipo, porque no usa una conexión segura.', act: open(`${POS}/users`) },
     { chapter: 'Ventas', text: 'En ventas queda cada cobro con su estado, total, identificador y tiempo.', act: open(`${POS}/sales`) },
     { chapter: 'Detector', text: 'El detector revisa una captura o una dirección segura y busca señales de pasarelas de pago.', act: async (page) => { await page.goto(`${POS}/detector`); await page.getByRole('button', { name: 'Analizar captura' }).click(); await page.waitForLoadState(); await page.locator('#report').evaluate((e) => e.scrollIntoView()); } },
     { chapter: 'Apariencia', text: 'En apariencia eliges paleta y modo claro u oscuro. Se guarda en tu navegador.', act: async (page) => { await page.goto(`${POS}/appearance`); await page.getByRole('button', { name: 'bosque' }).click(); await page.getByRole('button', { name: 'Oscuro' }).click(); await page.waitForLoadState(); } },
@@ -144,6 +150,25 @@ const syntax = () => {
   };
 };
 
+// Resolver un ejercicio paso a paso. La salida se obtiene al grabar.
+const solving = () => {
+  const failing = tail(blood('exercises/pending', 'blood test -k e8'), 7);
+  const passing = tail(blood('exercises/solutions', 'blood test -k e8'), 3);
+  return {
+    id: 'resolver',
+    title: 'Resolver un ejercicio',
+    summary: 'El ejercicio e8 de principio a fin: leer, ver fallar, escribir match y comprobar.',
+    scenes: [
+      { chapter: 'El problema', text: 'Vamos a resolver el ejercicio ocho. Hay un enum con tres estados de un cobro, y falta describir cada uno.', act: show('El punto de partida', code('exercises/pending/e8_status.blood', read('exercises/pending/e8_status.blood').trim())) },
+      { chapter: 'La prueba', text: 'La prueba dice exactamente qué texto se espera para cada estado.', act: show('Lo que se espera', code('exercises/pending/e8_status_tests.blood', read('exercises/pending/e8_status_tests.blood').trim())) },
+      { chapter: 'Ver fallar', text: 'Antes de escribir nada, ejecutamos la prueba. Falla, y eso confirma que está comprobando algo.', act: show('Primera ejecución', code('blood test -k e8', failing)) },
+      { chapter: 'match', text: 'Usamos match sobre el estado. Cada rama recibe los datos de esa variante, como el monto o el motivo.', act: show('La solución', code('exercises/solutions/e8_status.blood', snippet('exercises/solutions/e8_status.blood', /^pub fn describe/))) },
+      { chapter: 'Exhaustivo', text: 'Si olvidas un estado, el compilador no deja seguir. Así un estado nuevo no pasa desapercibido.', act: show('match es exhaustivo', list(['Cada variante necesita su rama.', 'Los datos de la variante se leen en el patrón.', 'El match es una expresión: su valor es el resultado.'])) },
+      { chapter: 'Comprobar', text: 'Volvemos a ejecutar y la prueba pasa.', act: show('Con la solución', code('blood test -k e8', passing)) },
+    ],
+  };
+};
+
 const making = {
   id: 'como-se-hizo',
   title: 'Cómo se construyó',
@@ -152,12 +177,12 @@ const making = {
     { chapter: 'Quién lo escribió', text: 'El código, las pruebas, las guías y estos videos los generó Claude, un asistente de inteligencia artificial de Anthropic, usando Claude Code, a partir de pedidos hechos en español.', act: show('Cómo se generó', list(['Una persona pide lo que quiere y decide el alcance.', 'El asistente propone, escribe el código, lo ejecuta y corrige los errores.', 'Lo que no se pudo comprobar queda marcado como pendiente.'])) },
     { chapter: 'OpenSpec', text: 'Antes de programar, se escribe qué debe hacer cada parte. Open Spec guarda la propuesta, los requisitos, el diseño y las tareas.', act: show('OpenSpec: de la idea a las tareas', table(['Archivo', 'Contiene'], [['proposal.md', 'Por qué y qué cambia'], ['specs/', 'Requisitos y escenarios'], ['design.md', 'Decisiones técnicas'], ['tasks.md', 'Lista de trabajo y su estado']])) },
     { chapter: 'OpenSpec', text: 'Este es un requisito real del proyecto, con su escenario comprobable.', act: show('Un requisito', code('specs/entorno-blood-code/spec.md', read('openspec/changes/guia-blood-pingap/specs/entorno-blood-code/spec.md').split('## ADDED Requirements')[1].split('#### Scenario: Windows')[0].trim())) },
-    { chapter: 'Tecnologías', text: 'Estas son las tecnologías usadas.', act: show('Tecnologías', table(['Tecnología', 'Para qué'], [['Blood 0.0.23', 'Toda la lógica y las páginas'], ['pkg/http y pkg/sql', 'Servidor, cliente HTTP y SQLite'], ['Pingap 0.18.0', 'Sirve el sitio y hace de proxy'], ['Podman', 'Ejecuta todo en contenedores'], ['Playwright', 'Pruebas de navegador y estos videos'], ['Stripe (prueba)', 'Cobro, con simulador si no hay clave'], ['Kokoro (explainroo) y ffmpeg', 'Voz local y montaje']])) },
-    { chapter: 'Arquitectura', text: 'El navegador habla con Pingap, y Pingap entrega las peticiones al servidor escrito en Blood.', act: show('Arquitectura', code('Flujo', 'Navegador -> Pingap :8081 -> formulario (Blood) -> rastreador (Blood) -> Pingap :8080\n                                                    -> JSON, CSV y SQLite\n\nNavegador -> Pingap :8082 -> caja (Blood) -> SQLite\n                                          -> simulador o Stripe de prueba')) },
-    { chapter: 'Estructura', text: 'Cada módulo tiene su carpeta. Los nombres del código están en inglés y los comentarios en español.', act: show('Estructura del proyecto', table(['Carpeta', 'Contenido'], [['crawler/', 'Rastreador'], ['pos/', 'Caja'], ['exercises/ y guide/', 'Ejercicios y lecciones'], ['deploy/', 'Imagen, Pingap y arranque'], ['tests/', 'Integración y navegador'], ['openspec/', 'Requisitos y tareas']])) },
+    { chapter: 'Tecnologías', text: 'Estas son las tecnologías usadas.', act: show('Tecnologías', table(['Tecnología', 'Para qué'], [['Blood 0.0.23', 'Toda la lógica y las páginas'], ['pkg/http y pkg/sql', 'Servidor, cliente HTTP y SQLite'], ['Pingap 0.18.0', 'Sirve el sitio y hace de proxy'], ['Podman', 'Ejecuta todo en contenedores'], ['Playwright', 'Pruebas de navegador y estos videos'], ['Stripe (prueba)', 'Cobro, con simulador si no hay clave'], ['Go/chi y Preact', 'Comparación del historial de precios'], ['Kokoro (explainroo) y ffmpeg', 'Voz local y montaje']])) },
+    { chapter: 'Arquitectura', text: 'El navegador habla con Pingap, y Pingap entrega las peticiones al servidor escrito en Blood.', act: show('Arquitectura', code('Flujo', 'Navegador -> Pingap :8081 -> formulario (Blood) -> rastreador (Blood) -> Pingap :8080\n                                                    -> JSON, CSV y SQLite\n\nNavegador -> Pingap :8082 -> caja (Blood) -> SQLite\n                                          -> simulador o Stripe de prueba\n\nNavegador -> Go/chi :8083 -> historial (solo lectura), interfaz Preact + WebAssembly de Blood')) },
+    { chapter: 'Estructura', text: 'Cada módulo tiene su carpeta. Los nombres del código están en inglés y los comentarios en español.', act: show('Estructura del proyecto', table(['Carpeta', 'Contenido'], [['crawler/', 'Rastreador'], ['pos/', 'Caja'], ['exercises/ y guide/', 'Ejercicios y lecciones'], ['deploy/', 'Imagen, Pingap y arranque'], ['compare/', 'Historial con Go y Preact'], ['tests/', 'Integración y navegador'], ['openspec/', 'Requisitos y tareas']])) },
     { chapter: 'Verificación', text: 'Para saber que funciona hay pruebas en Blood, una prueba de integración y pruebas de navegador. Se ejecutan con dos comandos.', act: show('Cómo se comprueba', code('PowerShell', 'powershell -ExecutionPolicy Bypass -File tests/run.ps1\npowershell -ExecutionPolicy Bypass -File pos/tests/run.ps1')) },
     { chapter: 'Pendiente', text: 'Faltan tres cosas: probar un cobro con una clave de Stripe de prueba, verificar Blood Code en Windows y repetir la instalación en un equipo nuevo.', act: show('Lo que falta', list(['Cobro completo contra Stripe en modo de prueba.', 'Guía de T3 Code y Blood Code en Windows.', 'Recorrido en un equipo nuevo.'])) },
   ],
 };
 
-module.exports = { videos: () => [crawler, register, syntax(), making] };
+module.exports = { videos: () => [crawler, register, syntax(), solving(), making] };

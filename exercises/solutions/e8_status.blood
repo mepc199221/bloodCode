@@ -1,0 +1,15 @@
+namespace exercises.e8
+
+pub enum Status {
+    Pending,
+    Paid { amount: u64 },
+    Declined { reason: str },
+}
+
+pub fn describe(status: Status) -> str {
+    match status {
+        .Pending => "pendiente"
+        .Paid { amount } => "pagada: $amount"
+        .Declined { reason } => "rechazada: $reason"
+    }
+}

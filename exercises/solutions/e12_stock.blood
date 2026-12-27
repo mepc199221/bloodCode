@@ -1,0 +1,9 @@
+namespace exercises.e12
+
+pub struct NoStock { pub available: u64 }
+
+// Devuelve lo que queda después de vender, o falla si no alcanza.
+pub fn sell(available: u64, wanted: u64) -> u64 fails { NoStock } {
+    if wanted > available { fail NoStock { available } }
+    available - wanted
+}

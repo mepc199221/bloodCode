@@ -1,0 +1,6 @@
+namespace exercises.e11
+
+// Diferencias entre precios consecutivos; los que no cambian se omiten.
+pub fn changes(prices: Vec<i64>) -> Vec<i64> {
+    [] // TODO: compara cada precio con el anterior
+}

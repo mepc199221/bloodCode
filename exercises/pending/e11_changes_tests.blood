@@ -1,0 +1,13 @@
+namespace exercises.e11
+
+test "e11 keeps only real changes" {
+    let history: Vec<i64> = [1250, 1250, 1375, 1300]
+    let found = changes(history)
+    assert found.len() == 2
+    assert found[0] == 125 && found[1] == -75
+}
+
+test "e11 one price has no changes" {
+    let one: Vec<i64> = [1250]
+    assert changes(one).len() == 0
+}

@@ -6,7 +6,8 @@ Proyecto didáctico para aprender el lenguaje [Blood](https://github.com/anomaly
 |---|---|---|
 | [`crawler/`](crawler) | Rastreador web inspirado en [Scrapy](https://www.scrapy.org/), con formulario, tutorial, tiempos y capturas JSON | <http://127.0.0.1:8081> |
 | [`pos/`](pos/README.md) | Caja (punto de venta): escaneo, cobro con Stripe de prueba, QR, panel y detector de pasarelas | <http://127.0.0.1:8082> |
-| [`exercises/`](exercises) | Siete ejercicios de Blood con sus soluciones | — |
+| [`exercises/`](exercises) | Doce ejercicios de Blood con sus soluciones | — |
+| [`compare/`](compare) | El historial de precios con Go/chi y Preact, para comparar | <http://127.0.0.1:8083> |
 
 ## Contenido
 
@@ -63,7 +64,7 @@ Para apagar: `podman pod stop practice pos`. Si cambias un `.blood`, vuelve a ej
 
 ## Videos tutoriales
 
-Con las aplicaciones arrancadas: <http://127.0.0.1:8081/videos/index.html> (o `/videos/index.html` en la caja). Hay cuatro, con subtítulos, voz en español ([Kokoro](https://github.com/vincentsch/explainroo), generada en tu equipo), capítulos y transcripción: el rastreador, la caja, la sintaxis de Blood y cómo se construyó el proyecto.
+Con las aplicaciones arrancadas: <http://127.0.0.1:8081/videos/index.html> (o `/videos/index.html` en la caja). Hay cinco, con subtítulos, voz en español ([Kokoro](https://github.com/vincentsch/explainroo), generada en tu equipo), capítulos y transcripción: el rastreador, la caja, la sintaxis de Blood, cómo resolver un ejercicio y cómo se construyó el proyecto.
 
 Para volver a grabarlos hacen falta ffmpeg, Node.js, espeak-ng, unos 1,1 GB de modelos de voz y las dos aplicaciones arrancadas, la caja sin clave de Stripe:
 
@@ -79,9 +80,10 @@ La grabación añade ventas de ejemplo a la caja. El guion está en [`videos/sce
 ## Cómo aprender
 
 1. [Sitio de práctica](guide/02-practice-site.md): el catálogo inventado que se rastrea.
-2. [Lecciones de Blood](guide/03-lessons.md): seis lecciones y una opcional sobre concurrencia.
+2. [Lecciones de Blood](guide/03-lessons.md): seis lecciones, una opcional sobre concurrencia y cinco de ampliación.
 3. [Formulario y pruebas](guide/04-form-and-tests.md).
 4. [Spiders de menú, listado y ficha](guide/05-store-spiders.md).
+5. [La misma función con Preact y Go/chi](guide/06-comparison.md).
 
 Opcional: [T3 Code y Blood Code](guide/01-blood-code.md), una aplicación de terceros escrita en Blood. **Sus pasos no se han verificado en Windows.**
 
@@ -102,6 +104,11 @@ podman run --rm -v "${PWD}/exercises/pending:/work" blood:0.0.23 sh -c "blood te
 | `e5` | Contar con un `Map` |
 | `e6` | Respetar rutas prohibidas |
 | `e7` | Descargas a la vez (opcional) |
+| `e8` | `enum` y `match` |
+| `e9` | `Map` |
+| `e10` | Genéricos |
+| `e11` | Historial de precios |
+| `e12` | Stock y errores con datos |
 
 ## Rastreador
 
@@ -113,6 +120,8 @@ Navegador → Pingap :8081 → formulario (Blood) → rastreador (Blood) → Pin
 - Recorre en anchura, una sola vez cada URL y sin salir del origen.
 - Respeta `robots.txt`, con pausa y máximo de páginas.
 - Ante un CAPTCHA o un estado 403, 429 o 503 **se detiene**; no intenta saltarlo.
+- Historial de precios (`/history`) y comparación de dos capturas (`/compare`).
+- Rastreo programado: añade `--pod practice -e TIMES=3 -e INTERVAL_SECONDS=300` y ejecuta `blood run crawler.schedule.main`.
 - Spiders de menú, listado, ficha e inventario sobre [books.toscrape.com](https://books.toscrape.com) ([guía](guide/05-store-spiders.md)).
 
 ### Capturas y tiempos
@@ -149,7 +158,10 @@ Módulo aparte, con su [guía propia](pos/README.md).
 - **Caja:** escaneo de códigos (un lector USB funciona como teclado) y carrito.
 - **Cobro:** QR o tarjeta, con un simulador o con Stripe en modo de prueba.
 - **Panel:** ventas, productos más vendidos y medios de pago en gráficos.
-- **Catálogo:** puede importar los productos que obtuvo el rastreador.
+- **Catálogo:** puede importar los productos que obtuvo el rastreador; muestra los precios que cambiarían antes de aplicarlos.
+- **Stock:** opcional por producto; con stock fijado no se vende más de lo que queda.
+- **Comprobante, cierre y CSV:** comprobante imprimible (no es un documento tributario), cierre por día UTC y exportación.
+- **Usuarios:** opcionales; al crear el primero, la caja pide clave (Argon2id). Solo para uso local.
 - **Detector:** busca pasarelas de pago en una captura o una dirección `https://`.
 - **Apariencia:** claro, oscuro o automático, paletas y colores propios, guardados en el navegador.
 
@@ -171,8 +183,8 @@ powershell -ExecutionPolicy Bypass -File pos/tests/run.ps1   # con la caja arran
 
 | Módulo | Unitarias (Blood) | Integración | Navegador (Playwright) |
 |---|---|---|---|
-| Rastreador | 23 | Rastreo local contra `tests/expected/books.csv` | 14 |
-| Caja | 23 | — | 9 |
+| Rastreador | 26 | Rastreo local contra `tests/expected/books.csv` | 17 |
+| Caja | 28 | — | 11 |
 
 Los reportes del rastreador quedan en `tests/reports/`.
 
@@ -186,6 +198,7 @@ Los reportes del rastreador quedan en `tests/reports/`.
 | `crawler/web.blood`, `view.blood`, `tutorial.blood`, `pulse.blood` | Interfaz web |
 | `crawler/main.blood`, `store.blood`, `real.blood` | Entradas por línea de comandos |
 | `pos/` | Caja |
+| `compare/` | Go/chi, Preact y la función Blood en WebAssembly |
 | `exercises/` | Ejercicios y soluciones |
 | `videos/` | Guion, grabación y página de los videos tutoriales |
 | `guide/` | Guías |
@@ -202,6 +215,7 @@ El proyecto se planifica con OpenSpec (probado con 1.7.0):
 |---|---|---|
 | [`guia-blood-pingap`](openspec/changes/guia-blood-pingap) | Rastreador, guías y pruebas | 4.2: verificar Blood Code en Windows |
 | [`pos-blood-stripe`](openspec/changes/pos-blood-stripe) | Caja | 3.2: verificar contra Stripe con una clave de prueba |
+| [`ampliacion-modulos`](openspec/changes/ampliacion-modulos) | Historial, stock, usuarios, lecciones y comparación | — |
 
 ```powershell
 openspec validate guia-blood-pingap --strict
@@ -218,7 +232,8 @@ openspec validate pos-blood-stripe --strict
 | Caja con simulador | Hecho |
 | Cobro completo contra Stripe de prueba | Sin verificar |
 | Guía de T3 Code y [Blood Code](https://bloodcode.dev/) | Escrita, sin verificar en Windows |
-| Comparación con Preact y Go/chi | Más adelante |
+| Historial, stock, comprobante, cierre, usuarios y ejercicios e8-e12 | Hecho |
+| Comparación con Preact y Go/chi | Hecho |
 
 Recorrido el 27-12-2026 sobre una copia limpia de los archivos, en un Windows 11 con la imagen de Blood y la caché de paquetes ya presentes. Falta repetirlo en un equipo nuevo.
 

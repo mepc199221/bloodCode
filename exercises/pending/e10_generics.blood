@@ -1,0 +1,6 @@
+namespace exercises.e10
+
+// Cuenta los elementos que cumplen una condición. Sirve para cualquier tipo T.
+pub fn count_if<T>(items: Vec<T>, matches: T -> bool) -> u64 {
+    0 // TODO: recorre `items` y cuenta los que cumplen
+}

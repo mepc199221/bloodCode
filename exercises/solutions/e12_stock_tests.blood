@@ -1,0 +1,7 @@
+namespace exercises.e12
+
+test "e12 sells only what there is" {
+    assert (sell(5, 2) catch { _ => 99u64 }) == 3
+    assert (sell(2, 2) catch { _ => 99u64 }) == 0
+    assert (sell(1, 2) catch { NoStock { available } => available + 100 }) == 101
+}
