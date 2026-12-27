@@ -1,0 +1,5 @@
+.blood/
+data/
+
+tests/node_modules/
+tests/results/

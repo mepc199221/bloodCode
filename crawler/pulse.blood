@@ -1,0 +1,30 @@
+namespace crawler.web
+
+// El pulso del rastreo: la línea plana es espera (pausa) y cada latido es una petición.
+// La posición indica cuándo empezó; la altura, cuánto tardó frente a la más lenta.
+
+pub fn pulse(captures: Vec<crawler.Capture>, total_us: u64) -> str {
+    let total = std.num.max(total_us, 1u64)
+    let slowest: u64 = 1
+    for c in captures { slowest = std.num.max(slowest, c.microseconds) }
+    let trace: str = "M0 100"
+    let marks: str = ""
+    let next_free: u64 = 0
+    for c in captures {
+        let x = std.num.max(std.num.min(c.start_us * 960 / total, 960u64), next_free)
+        let height = 16 + c.microseconds * 66 / slowest
+        let peak = 100 - height
+        trace.push(" L$x 100 L${x + 5} 108 L${x + 11} $peak L${x + 18} 116 L${x + 24} 100")
+        let class_name = if c.status >= 200 && c.status < 300 { "n" } else { "n mal" }
+        marks.push("<a href=\"#r${c.number}\"><title>${escape_html(c.url)}: ${ms(c.microseconds)}</title><rect x=\"$x\" y=\"0\" width=\"26\" height=\"146\" fill=\"transparent\"/><text class=\"$class_name\" x=\"${x + 11}\" y=\"140\" text-anchor=\"middle\">${c.number}</text></a>")
+        next_free = x + 28
+    }
+    trace.push(" L1000 100")
+    let width = std.num.max(next_free + 12, 1000u64)
+    "<svg class=\"pulse\" viewBox=\"0 0 $width 148\" role=\"img\" aria-label=\"Pulso del rastreo: ${captures.len()} peticiones\"><path pathLength=\"1\" d=\"$trace\"/>$marks</svg>"
+}
+
+// Antes de rastrear: línea en reposo que invita a empezar.
+pub fn idle_pulse() -> str {
+    "<svg class=\"pulse idle\" viewBox=\"0 0 1000 60\" aria-hidden=\"true\"><path pathLength=\"1\" d=\"M0 30 L120 30 L125 36 L131 8 L138 46 L144 30 L1000 30\"/></svg>"
+}

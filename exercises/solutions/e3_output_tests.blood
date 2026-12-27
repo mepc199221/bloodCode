@@ -1,0 +1,9 @@
+namespace exercises.e3
+
+test "adds up prices" {
+    let books: Vec<Book> = []
+    assert total(books) == 0
+    books.push(Book { title: "A", cents: 1250 })
+    books.push(Book { title: "B", cents: 990 })
+    assert total(books) == 2240
+}

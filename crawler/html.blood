@@ -1,0 +1,136 @@
+namespace crawler
+
+// Parser HTML mínimo: etiquetas, atributos `class` y `href`, y texto.
+// No pretende cubrir todo HTML; basta para páginas sencillas y no falla con HTML incompleto.
+
+pub struct Node {
+    pub tag: str
+    pub class_name: str
+    pub href: str
+    pub text: str
+    pub parent: u64
+    pub attributes: str = ""
+}
+
+// El nodo 0 es la raíz del documento.
+pub fn parse_html(html: str) -> Vec<Node> {
+    let nodes: Vec<Node> = []
+    nodes.push(Node { tag: "", class_name: "", href: "", text: "", parent: 0 })
+    let open_nodes: Vec<u64> = []
+    open_nodes.push(0u64)
+    let i: u64 = 0
+    let n = html.len()
+    while i < n {
+        let start = html.find_from("<", i) ?? n
+        if start > i {
+            let current = open_nodes[open_nodes.len() - 1]
+            nodes[current].text.push(html[i..start])
+        }
+        if start >= n { break }
+        if html[start..n].starts_with("<!--") {
+            let comment_end = html.find_from("-->", start) ?? n
+            i = std.num.min(comment_end + 3, n)
+            continue
+        }
+        let end = html.find_from(">", start) ?? n
+        if end >= n { break }
+        let inside = html[start + 1..end]
+        i = end + 1
+        if inside.starts_with("!") { continue }
+        if inside.starts_with("/") {
+            close_tag(nodes, mut open_nodes, inside[1..inside.len()].trim())
+            continue
+        }
+        let tag = tag_name(inside)
+        let parent = open_nodes[open_nodes.len() - 1]
+        let is_void = inside.ends_with("/") || is_void_tag(tag)
+        nodes.push(Node {
+            tag: tag.clone(),
+            class_name: attribute(inside, "class"),
+            href: attribute(inside, "href"),
+            text: "",
+            parent,
+            attributes: inside.clone(),
+        })
+        if tag == "script" || tag == "style" {
+            // Su contenido no es HTML: se guarda tal cual hasta el cierre.
+            let closing = html.find_from("</$tag", i) ?? n
+            nodes[nodes.len() - 1].text.push(html[i..closing])
+            let closing_end = html.find_from(">", closing) ?? n
+            i = std.num.min(closing_end + 1, n)
+            continue
+        }
+        if !is_void { open_nodes.push(nodes.len() - 1) }
+    }
+    nodes
+}
+
+fn close_tag(nodes: Vec<Node>, mut open_nodes: Vec<u64>, tag: str) {
+    let k = open_nodes.len()
+    while k > 1 {
+        k = k - 1
+        if nodes[open_nodes[k]].tag == tag {
+            while open_nodes.len() > k { let _ = open_nodes.pop() ?? 0 }
+            return
+        }
+    }
+}
+
+fn is_space(b: u8) -> bool { b == 32 || b == 10 || b == 13 || b == 9 }
+
+fn tag_name(inside: str) -> str {
+    let i: u64 = 0
+    while i < inside.len() {
+        let b = inside.byte(i)
+        if is_space(b) || b == 47 { break }
+        i = i + 1
+    }
+    inside[0..i].clone()
+}
+
+fn is_void_tag(e: str) -> bool {
+    e == "meta" || e == "br" || e == "img" || e == "input" || e == "link" || e == "hr"
+}
+
+// Valor de un atributo escrito como nombre="valor" o nombre='valor'.
+pub fn attribute(inside: str, name: str) -> str {
+    for quote in ["\"", "'"] {
+        let marker = "$name=$quote"
+        let from_pos: u64 = 0
+        while from_pos < inside.len() {
+            let p = inside.find_from(marker, from_pos) ?? inside.len()
+            if p >= inside.len() { break }
+            let v = p + marker.len()
+            // Exige un espacio antes, para no confundir `href` con `data-href`.
+            if p > 0 && is_space(inside.byte(p - 1)) {
+                let f = inside.find_from(quote, v) ?? inside.len()
+                let value = decode_entities(inside[v..f])
+                return value
+            }
+            from_pos = v
+        }
+    }
+    ""
+}
+
+pub fn decode_entities(t: str) -> str {
+    let clean: str = ""
+    clean.push(t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ").replace("&amp;", "&"))
+    clean
+}
+
+pub fn has_class(node: Node, class_name: str) -> bool {
+    for c in node.class_name.split(" ") {
+        if c == class_name { return true }
+    }
+    false
+}
+
+pub fn is_descendant(nodes: Vec<Node>, child: u64, ancestor: u64) -> bool {
+    let k = child
+    while k != 0 {
+        k = nodes[k].parent
+        if k == ancestor { return true }
+    }
+    false
+}

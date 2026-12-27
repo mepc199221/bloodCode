@@ -1,0 +1,89 @@
+namespace crawler
+
+// Captura: copia fiel de cada petición (estado, cabeceras, tiempo y cuerpo) en JSON.
+
+@derive(std.Json)
+pub struct Header { pub name: str, pub value: str }
+
+@derive(std.Json)
+pub struct Capture {
+    pub number: u64
+    pub url: str
+    pub status: u16
+    pub content_type: str
+    pub microseconds: u64
+    pub bytes: u64
+    pub headers: Vec<Header>
+    pub error: str
+    pub body: str
+    pub start_us: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Summary {
+    pub date: str
+    pub start: str
+    pub total_us: u64
+    pub pauses_us: u64
+    pub network_us: u64
+    pub request_count: u64
+    pub records: u64
+    pub warnings: Vec<str>
+}
+
+pub fn capture_file_name(number: u64) -> str {
+    let n: str = "$number"
+    while n.len() < 3 { n = "0$n" }
+    "$n.json"
+}
+
+// El identificador solo usa caracteres válidos en un nombre de carpeta.
+pub fn capture_id(date: str) -> str {
+    let id: str = ""
+    id.push(date.replace(":", "-").replace(".", "-"))
+    id
+}
+
+pub fn is_capture_id(t: str) -> bool {
+    if t.is_empty() || t.len() > 40 { return false }
+    for k in 0..t.len() {
+        let b = t.byte(k)
+        if !((b >= 48 && b <= 57) || b == 45 || b == 84 || b == 90) { return false }
+    }
+    true
+}
+
+pub fn is_capture_file(t: str) -> bool {
+    if t == "summary.json" { return true }
+    if t.len() != 8 || !t.ends_with(".json") { return false }
+    for k in 0..3 {
+        let b = t.byte(k)
+        if b < 48 || b > 57 { return false }
+    }
+    true
+}
+
+// Escribe captures/<fecha>/001.json ... y summary.json. Devuelve el identificador.
+pub fn save_captures(res: CrawlResult, start: str, folder: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let date = std.time.format_rfc3339(std.sys.Clock.wall())
+    let id = capture_id(date)
+    let target = "$folder/$id"
+    std.sys.Fs.make_dir_all(target)?
+    let network: u64 = 0
+    for c in res.captures {
+        network = network + c.microseconds
+        std.sys.write_text("$target/${capture_file_name(c.number)}", std.json.encode<Capture>(c))?
+    }
+    let summary = Summary {
+        date: date.clone(),
+        start: start.clone(),
+        total_us: res.total_us,
+        pauses_us: res.pauses_us,
+        network_us: network,
+        request_count: res.captures.len(),
+        records: res.records.len(),
+        warnings: res.warnings.clone(),
+    }
+    std.sys.write_text("$target/summary.json", std.json.encode<Summary>(summary))?
+    id
+}

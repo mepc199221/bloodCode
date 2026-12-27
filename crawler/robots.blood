@@ -1,0 +1,28 @@
+namespace crawler
+
+// Reglas `Disallow` que aplican a cualquier robot (User-agent: *).
+pub fn parse_robots(text: str) -> Vec<str> {
+    let disallowed: Vec<str> = []
+    let applies = false
+    for line in text.lines() {
+        let cut = line.find("#") ?? line.len()
+        let cleaned = line[0..cut].trim()
+        let p = cleaned.find(":") ?? cleaned.len()
+        if p >= cleaned.len() { continue }
+        let key = cleaned[0..p].trim()
+        let value = cleaned[p + 1..cleaned.len()].trim()
+        if key == "User-agent" {
+            applies = value == "*"
+        } else if key == "Disallow" && applies && !value.is_empty() {
+            disallowed.push(value.clone())
+        }
+    }
+    disallowed
+}
+
+pub fn is_allowed(disallowed: Vec<str>, route_path: str) -> bool {
+    for p in disallowed {
+        if route_path.starts_with(p) { return false }
+    }
+    true
+}

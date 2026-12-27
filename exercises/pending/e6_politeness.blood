@@ -1,0 +1,6 @@
+namespace exercises.e6
+
+// Ejercicio 6: false si la ruta empieza por alguna de las prohibidas.
+pub fn is_allowed(disallowed: Vec<str>, path: str) -> bool {
+    true // TODO
+}

@@ -1,0 +1,79 @@
+namespace crawler.store
+
+// Recorre una tienda de práctica: menú, listados (con paginación) y fichas.
+// Se ejecuta con: blood run crawler.store.main
+
+const START_URL: str = "https://books.toscrape.com/index.html"
+
+fn limit(name: str, fallback: u64) -> u64 needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) { return std.num.parse_u64(v) ?? fallback }
+    fallback
+}
+
+// Descarga una página. Devuelve "" si falla; `parar` avisa de un bloqueo.
+fn visit(url: str, started_at: u64, mut captures: Vec<crawler.Capture>, mut inventory: Vec<crawler.Inventory>, mut warnings: Vec<str>, mut stop: bool) -> str needs { crawler.Fetcher, std.sys.Clock } {
+    std.time.sleep(std.time.millis(500))
+    let html: str = ""
+    try {
+        let p = crawler.measure(url, started_at, mut captures)?
+        if crawler.detect_block(p.status, p.body) is .Some(reason) {
+            warnings.push("$url: $reason. Se detiene el rastreo.")
+            stop = true
+        } else if p.status != 200 {
+            warnings.push("$url: el servidor respondió ${p.status}")
+        } else {
+            inventory.push(crawler.take_inventory(crawler.parse_html(p.body), url, p.content_type, p.bytes))
+            html.push(p.body)
+        }
+    } catch {
+        crawler.FetchError { cause } => warnings.push("$url: $cause")
+    }
+    html
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let max_listings = limit("MAX_LISTINGS", 2)
+        let max_products = limit("MAX_PRODUCTS", 5)
+        let captures: Vec<crawler.Capture> = []
+        let inventory: Vec<crawler.Inventory> = []
+        let warnings: Vec<str> = []
+        let menu: Vec<crawler.Category> = []
+        let products: Vec<crawler.Product> = []
+        let product_pages: Vec<crawler.ProductPage> = []
+        let started_at = std.sys.Clock.now()
+        provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), crawler.HttpFetcher } {
+            let stop = false
+            let url: str = START_URL.clone()
+            let listing_count: u64 = 0
+            while !url.is_empty() && listing_count < max_listings && !stop {
+                let html = visit(url, started_at, mut captures, mut inventory, mut warnings, mut stop)
+                if html.is_empty() { break }
+                let nodes = crawler.parse_html(html)
+                if listing_count == 0 { menu = crawler.spider_menu(nodes, url) }
+                for p in move crawler.spider_listing(nodes, url) { products.push(move p) }
+                listing_count = listing_count + 1
+                url = crawler.next_page(nodes, url)
+            }
+            let i: u64 = 0
+            while i < products.len() && i < max_products && !stop {
+                let target = products[i].url.clone()
+                let html = visit(target, started_at, mut captures, mut inventory, mut warnings, mut stop)
+                if !html.is_empty() {
+                    if crawler.spider_product(crawler.parse_html(html), target) is .Some(f) { product_pages.push(f.clone()) }
+                }
+                i = i + 1
+            }
+        }
+        std.sys.Fs.make_dir_all("output/store")?
+        std.sys.write_text("output/store/menu.json", std.json.encode<Vec<crawler.Category>>(menu))?
+        std.sys.write_text("output/store/listado.json", std.json.encode<Vec<crawler.Product>>(products))?
+        std.sys.write_text("output/store/fichas.json", std.json.encode<Vec<crawler.ProductPage>>(product_pages))?
+        std.sys.write_text("output/store/inventario.json", std.json.encode<Vec<crawler.Inventory>>(inventory))?
+        let result = crawler.CrawlResult { records: [], visited: [], warnings: warnings.clone(), captures, total_us: (std.sys.Clock.now() - started_at) / 1000 }
+        let id = crawler.save_captures(result, START_URL, "captures")?
+        for a in warnings { std.sys.Stdio.write_out("aviso: $a\n")? }
+        std.sys.Stdio.write_out("menu: ${menu.len()} categorias, listado: ${products.len()} productos, fichas: ${product_pages.len()}\n")?
+        std.sys.Stdio.write_out("output/store/ y captures/$id/\n")?
+    }
+}

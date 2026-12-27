@@ -1,0 +1,117 @@
+namespace pos
+
+// Capa que habla con la API de Stripe en modo de prueba (montos en CLP, sin decimales).
+
+@derive(std.Json)
+pub struct StripeError { pub message: Option<str>, pub code: Option<str> }
+
+@derive(std.Json)
+pub struct StripeReply {
+    pub id: Option<str>
+    pub status: Option<str>
+    pub payment_status: Option<str>
+    pub url: Option<str>
+    pub error: Option<StripeError>
+}
+
+fn text_or(value: Option<str>, fallback: str) -> str {
+    let out: str = ""
+    if value is .Some(v) { out.push(v) } else { out.push(fallback) }
+    out
+}
+
+pub fn charge_fields(amount: u64, method: str) -> Vec<Field> {
+    let card: str = if method == "approved" { "pm_card_visa" } else { "pm_card_visa_chargeDeclined" }
+    let f: Vec<Field> = []
+    f.push(Field { name: "amount", value: "$amount" })
+    f.push(Field { name: "currency", value: "clp" })
+    f.push(Field { name: "payment_method_types[0]", value: "card" })
+    f.push(Field { name: "payment_method", value: card })
+    f.push(Field { name: "confirm", value: "true" })
+    f
+}
+
+pub fn checkout_fields(amount: u64, description: str) -> Vec<Field> {
+    let f: Vec<Field> = []
+    f.push(Field { name: "mode", value: "payment" })
+    f.push(Field { name: "success_url", value: "$BASE_URL/paid" })
+    f.push(Field { name: "line_items[0][quantity]", value: "1" })
+    f.push(Field { name: "line_items[0][price_data][currency]", value: "clp" })
+    f.push(Field { name: "line_items[0][price_data][unit_amount]", value: "$amount" })
+    f.push(Field { name: "line_items[0][price_data][product_data][name]", value: description.clone() })
+    f
+}
+
+// Traduce una respuesta de PaymentIntent. Un 402 es una tarjeta rechazada, no un fallo.
+pub fn read_charge(code: u16, reply: StripeReply) -> Payment fails { PayError } {
+    let message: str = "Stripe respondió $code"
+    if reply.error is .Some(e) { message = text_or(e.message, message) }
+    // El mensaje de Stripe para una clave mala incluye parte de ella: no se muestra.
+    if code == 401 { fail PayError { cause: "Stripe no acepta la clave" } }
+    if code == 402 { return Payment { id: "", status: "declined", detail: message } }
+    if code != 200 { fail PayError { cause: message } }
+    let status: str = if text_or(reply.status, "") == "succeeded" { "paid" } else { "declined" }
+    Payment { id: text_or(reply.id, ""), status }
+}
+
+// Traduce una Checkout Session.
+pub fn read_session(code: u16, reply: StripeReply) -> Payment fails { PayError } {
+    if code == 401 { fail PayError { cause: "Stripe no acepta la clave" } }
+    if code != 200 {
+        let message: str = "Stripe respondió $code"
+        if reply.error is .Some(e) { message = text_or(e.message, message) }
+        fail PayError { cause: message }
+    }
+    let status: str = "pending"
+    if text_or(reply.payment_status, "") == "paid" {
+        status = "paid"
+    } else if text_or(reply.status, "") == "expired" {
+        status = "expired"
+    }
+    Payment { id: text_or(reply.id, ""), status, url: text_or(reply.url, "") }
+}
+
+struct Answer { pub code: u16, pub reply: StripeReply }
+
+// Envía la petición. El mensaje de error nunca incluye la clave.
+fn call(secret: str, path: str, body: str, idempotency: str, post: bool) -> Answer needs { http.Client } fails { PayError } {
+    try {
+        let url = "https://api.stripe.com/v1/$path"
+        let base = if post { http.ClientRequest.post(url) } else { http.ClientRequest.get(url) }
+        let req = base.with_timeout(http.ClientTimeout { total_ms: 15_000 }).with_bearer(secret)?
+        if post {
+            req = req.with_text_body(body.clone()).with_header("content-type", "application/x-www-form-urlencoded")?
+            if !idempotency.is_empty() { req = req.with_header("idempotency-key", idempotency)? }
+        }
+        let resp = http.Client.execute(req)?
+        let code = resp.status
+        let reply = std.json.decode<StripeReply>(resp.text()?)?
+        Answer { code, reply }
+    } catch {
+        _ => fail PayError { cause: "el proveedor no respondió" }
+    }
+}
+
+pub layer Stripe(secret: str): Payments needs { http.Client } {
+    fn charge(amount: u64, method: str, key: str) -> Payment fails { PayError } {
+        let a = call(secret, "payment_intents", form_body(charge_fields(amount, method)), key, true)?
+        read_charge(a.code, a.reply)?
+    }
+
+    fn checkout(amount: u64, description: str, key: str) -> Payment fails { PayError } {
+        let a = call(secret, "checkout/sessions", form_body(checkout_fields(amount, description)), key, true)?
+        read_session(a.code, a.reply)?
+    }
+
+    fn status(id: str) -> Payment fails { PayError } {
+        let a = call(secret, "checkout/sessions/${percent_encode(id)}", "", "", false)?
+        read_session(a.code, a.reply)?
+    }
+
+    fn cancel(id: str) fails { PayError } {
+        let a = call(secret, "checkout/sessions/${percent_encode(id)}/expire", "", "", true)?
+        let _ = read_session(a.code, a.reply)?
+    }
+
+    fn mode() -> str { "Stripe (modo de prueba)" }
+}

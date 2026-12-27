@@ -1,0 +1,23 @@
+namespace pos
+
+// Importa un listado obtenido por el rastreador (no lo modifica).
+
+@derive(std.Json)
+pub struct ListedProduct { pub title: str, pub price: u64, pub url: str }
+
+pub struct Imported { pub added: u64, pub skipped: u64 }
+
+pub fn import_listing(series: u64, text: str) -> Imported needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let items = std.json.decode<Vec<ListedProduct>>(text)?
+    let added: u64 = 0
+    let skipped: u64 = 0
+    for p in items {
+        if p.price == 0 {
+            skipped = skipped + 1
+            continue
+        }
+        let _ = add_product(series, p.url, p.title, p.price)?
+        added = added + 1
+    }
+    Imported { added, skipped }
+}

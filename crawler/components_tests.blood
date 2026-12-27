@@ -1,0 +1,48 @@
+namespace crawler
+
+test "menu spider" {
+    let html = "<div class=\"side_categories\"><ul><li><a href=\"cat/viajes.html\">\n  Viajes\n</a></li></ul></div><a href=\"fuera.html\">no</a>"
+    let menu = spider_menu(parse_html(html), "https://t.test/index.html")
+    assert menu.len() == 1
+    assert menu[0].name == "Viajes"
+    assert menu[0].url == "https://t.test/cat/viajes.html"
+}
+
+test "listing spider and pagination" {
+    let html = "<article class=\"product_pod\"><img src=\"a.jpg\"/><p class=\"star-rating Three\"></p><h3><a href=\"libro.html\" title=\"Largo titulo\">Largo...</a></h3><p class=\"price_color\">£5.00</p></article><li class=\"next\"><a href=\"page-2.html\">next</a></li>"
+    let nodes = parse_html(html)
+    let items = spider_listing(nodes, "https://t.test/index.html")
+    assert items.len() == 1
+    assert items[0].title == "Largo titulo"
+    assert items[0].rating == "Three"
+    assert items[0].price == "£5.00"
+    assert next_page(nodes, "https://t.test/index.html") == "https://t.test/page-2.html"
+}
+
+test "product spider" {
+    let html = "<ul class=\"breadcrumb\"><li><a href=\"/\">Inicio</a></li><li><a href=\"/c\">Poesia</a></li></ul><div class=\"product_main\"><h1>T</h1><p class=\"price_color\">£1.00</p></div><div id=\"product_description\"></div><p>Desc</p><table><tr><th>UPC</th><td>abc</td></tr></table>"
+    let ok = false
+    if spider_product(parse_html(html), "https://t.test/l.html") is .Some(f) {
+        ok = f.title == "T" && f.category == "Poesia" && f.description == "Desc" && f.properties.len() == 1
+    }
+    assert ok
+}
+
+test "inventory counts and keeps JSON-LD" {
+    let html = "<meta name=\"d\" content=\"x\"><a href=\"a\"></a><script type=\"application/ld+json\">{\"a\":\"<b>\"}</script><form></form>"
+    let inv = take_inventory(parse_html(html), "u", "text/html", 1)
+    assert inv.links == 1
+    assert inv.forms == 1
+    assert inv.scripts == 1
+    assert inv.json_ld.len() == 1
+    assert inv.json_ld[0] == "{\"a\":\"<b>\"}"
+    assert inv.metadata.len() == 1
+}
+
+test "detects blocks and lets normal pages through" {
+    assert detect_block(200, "<p>un libro sobre captcha</p>").is_none()
+    assert detect_block(404, "").is_none()
+    assert detect_block(503, "").is_some()
+    assert detect_block(429, "").is_some()
+    assert detect_block(200, "<form action=\"/errors/validateCaptcha\">").is_some()
+}

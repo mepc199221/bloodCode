@@ -1,0 +1,125 @@
+namespace pos.web
+
+// Panel de resumen. Los gráficos son SVG generados en el servidor: un color, una serie,
+// valores escritos y una descripción al pasar el cursor.
+
+pub struct Bar { pub label: str, pub value: u64 }
+
+// Alto en píxeles de una barra o punto, proporcional al mayor valor.
+pub fn scaled(value: u64, largest: u64, height: u64) -> u64 {
+    if largest == 0 { return 0 }
+    value * height / largest
+}
+
+fn largest_of(bars: Vec<Bar>) -> u64 {
+    let largest: u64 = 0
+    for b in bars { largest = std.num.max(largest, b.value) }
+    largest
+}
+
+pub fn bar_chart(bars: Vec<Bar>, name: str) -> str {
+    let largest = largest_of(bars)
+    let s: str = "<svg class=\"chart\" viewBox=\"0 0 280 190\" role=\"img\" aria-label=\"$name\"><path class=\"grid\" d=\"M0 40H280M0 100H280M0 160H280\"/>"
+    let n = bars.len()
+    if n == 0 { return "<p class=\"note\">Sin datos todavía.</p>" }
+    let slot = 280 / n
+    for i in 0..n {
+        let h = scaled(bars[i].value, largest, 130)
+        let x = slot * i + slot / 2 - 14
+        let y = 160 - h
+        // Esquinas redondeadas solo en el extremo del dato.
+        let r = std.num.min(h, 4u64)
+        s.push("<path class=\"mark\" d=\"M$x 160V${y + r}q0-$r $r-${r}h${28 - 2 * r}q$r 0 $r ${r}V160z\"><title>${bars[i].label}: ${bars[i].value}</title></path>")
+        s.push("<text class=\"value\" x=\"${x + 14}\" y=\"${y - 6}\" text-anchor=\"middle\">${bars[i].value}</text><text x=\"${x + 14}\" y=\"178\" text-anchor=\"middle\">${bars[i].label}</text>")
+    }
+    s.push("</svg>")
+    s
+}
+
+// Línea con los montos de las ventas pagadas, de la más antigua a la más nueva.
+pub fn line_chart(points: Vec<Bar>) -> str {
+    let n = points.len()
+    if n == 0 { return "<p class=\"note\">Sin ventas pagadas todavía.</p>" }
+    let largest = largest_of(points)
+    let slot = 560 / n
+    let s: str = "<svg class=\"chart\" viewBox=\"0 0 560 190\" role=\"img\" aria-label=\"Monto de las últimas ventas pagadas\"><path class=\"grid\" d=\"M0 30H560M0 95H560M0 160H560\"/><polyline class=\"line\" points=\""
+    for i in 0..n { s.push("${slot * i + slot / 2},${160 - scaled(points[i].value, largest, 130)} ") }
+    s.push("\"/>")
+    for i in 0..n {
+        let x = slot * i + slot / 2
+        let y = 160 - scaled(points[i].value, largest, 130)
+        s.push("<circle class=\"dot\" cx=\"$x\" cy=\"$y\" r=\"5\"><title>Venta ${points[i].label}: ${pos.pesos(points[i].value)}</title></circle><text x=\"$x\" y=\"180\" text-anchor=\"middle\">${points[i].label}</text>")
+        // Solo se rotulan la mayor y la última, para no llenar de números.
+        if points[i].value == largest || i == n - 1 {
+            let anchor: str = if i == 0 { "start" } else if i == n - 1 { "end" } else { "middle" }
+            s.push("<text class=\"value\" x=\"$x\" y=\"${y - 10}\" text-anchor=\"$anchor\">${pos.pesos(points[i].value)}</text>")
+        }
+    }
+    s.push("</svg>")
+    s
+}
+
+// Anillo de porcentaje. La circunferencia de radio 60 mide 377.
+pub fn donut(percent: u64) -> str {
+    let part = 377 * std.num.min(percent, 100u64) / 100
+    "<svg class=\"chart\" viewBox=\"0 0 160 160\" role=\"img\" aria-label=\"$percent% de cobros aprobados\" style=\"max-width:11rem;margin:0 auto .75rem\"><circle class=\"track\" cx=\"80\" cy=\"80\" r=\"60\"/><circle class=\"arc\" cx=\"80\" cy=\"80\" r=\"60\" stroke-dasharray=\"$part 377\" transform=\"rotate(-90 80 80)\"/><text class=\"center\" x=\"80\" y=\"91\" text-anchor=\"middle\">$percent%</text></svg>"
+}
+
+fn meters(bars: Vec<Bar>) -> str {
+    if bars.len() == 0 { return "<p class=\"note\">Sin ventas pagadas todavía.</p>" }
+    let largest = largest_of(bars)
+    let s: str = ""
+    for b in bars {
+        s.push("<div class=\"meter\"><span>${escape_html(b.label)}<strong>${b.value}</strong></span><i><b style=\"width:${scaled(b.value, largest, 100)}%\"></b></i></div>")
+    }
+    s
+}
+
+pub struct Numbers {
+    pub paid: u64
+    pub amount: u64
+    pub unpaid: u64   // rechazadas, canceladas y expiradas
+    pub pending: u64
+    pub by_card: u64
+    pub by_qr: u64
+}
+
+pub fn approval(n: Numbers) -> u64 {
+    if n.paid + n.unpaid == 0 { return 0 }
+    n.paid * 100 / (n.paid + n.unpaid)
+}
+
+fn stat(title: str, help: str, value: str) -> str {
+    "<section class=\"panel stat\"><h2>$title</h2><p>$help</p><div class=\"big\">$value</div></section>"
+}
+
+pub fn dashboard_page(n: Numbers, recent: Vec<pos.Sale>, latest_paid: Vec<Bar>, top: Vec<Bar>, mode: str) -> str {
+    let s: str = "<h1>Panel de la caja</h1>"
+    if recent.len() == 0 {
+        s.push("<div class=\"panel\"><p>Todavía no hay ventas. Cuando cobres, aquí verás las cifras.</p><a class=\"action\" href=\"/\">Ir a la caja</a></div>")
+        return layout("/dashboard", "Panel", mode, false, s)
+    }
+    let average: u64 = if n.paid == 0 { 0 } else { n.amount / n.paid }
+    s.push("<div class=\"cards\">")
+    s.push(stat("Ventas pagadas", "Todas las registradas", "<span id=\"paid-count\">${n.paid}</span>"))
+    s.push(stat("Monto cobrado", "En pesos, de prueba", "<span id=\"paid-amount\">${pos.pesos(n.amount)}</span>"))
+    s.push(stat("Ticket promedio", "Por venta pagada", pos.pesos(average)))
+    s.push("</div><div class=\"row\"><section class=\"panel\"><h2>Pagadas por medio</h2>")
+    let methods: Vec<Bar> = []
+    methods.push(Bar { label: "Tarjeta", value: n.by_card })
+    methods.push(Bar { label: "QR", value: n.by_qr })
+    s.push(bar_chart(methods, "Ventas pagadas por medio"))
+    s.push("</section><section class=\"panel\"><h2>Últimas ventas pagadas</h2>")
+    s.push(line_chart(latest_paid))
+    s.push("<p class=\"note\">El eje muestra el número de venta.</p></section></div><div class=\"thirds\"><section class=\"panel\"><h2>Cobros aprobados</h2>")
+    s.push(donut(approval(n)))
+    s.push("<p class=\"note\">${n.paid} pagadas, ${n.unpaid} no completadas, ${n.pending} pendientes.</p><a class=\"action\" href=\"/sales\">Ver ventas</a></section><section class=\"panel\"><h2>Más vendidos</h2>")
+    s.push(meters(top))
+    s.push("<a class=\"action\" href=\"/catalog\">Ver catálogo</a></section><section class=\"panel\"><h2>Actividad</h2><ul class=\"list\">")
+    for i in 0..std.num.min(recent.len(), 3u64) {
+        let v = recent[i].clone()
+        s.push("<li><a href=\"/sales/${v.id}\">Venta ${v.id}</a> · ${pos.pesos(v.total.to_u64())}<br><span class=\"${v.status}\">${status_name(v.status)}</span> <span class=\"note\">${method_name(v.method)}</span></li>")
+    }
+    s.push("</ul><a class=\"action\" href=\"/\">Ir a la caja</a></section></div>")
+    layout("/dashboard", "Panel", mode, false, s)
+}

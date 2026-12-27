@@ -1,0 +1,9 @@
+namespace exercises.e1
+
+@derive(Show)
+pub struct MissingPage { pub status: u16 }
+
+pub fn check_status(status: u16) -> str fails { MissingPage } {
+    if status != 200 { fail MissingPage { status } }
+    "ok"
+}

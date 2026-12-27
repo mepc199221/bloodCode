@@ -1,0 +1,296 @@
+namespace pos.web
+
+// Rutas del punto de venta. Sin JavaScript: cada acción es un formulario.
+
+pub struct ConfigError { pub cause: str }
+
+fn html(status: u16, page: str) -> http.Response {
+    http.Response.bytes(status, std.bytes.of_str(page)).with_header("content-type", "text/html; charset=utf-8")
+}
+
+fn plain(status: u16, text: str) -> http.Response {
+    http.Response.bytes(status, std.bytes.of_str(text)).with_header("content-type", "text/plain; charset=utf-8")
+}
+
+// Redirige tras un formulario para que recargar no lo repita.
+fn redirect(target: str) -> http.Response {
+    http.Response.bytes(303, std.bytes.of_str("")).with_header("location", target)
+}
+
+fn field(body: str, key: str) -> str {
+    let value: str = ""
+    let pairs = http.Form.parse(body)
+    if http.Form.get_cloned(pairs, key) is .Some(v) { value.push(v.trim()) }
+    value
+}
+
+fn number_of(text: str) -> i64 {
+    (std.num.parse_u64(text) ?? 0).to_i64()
+}
+
+fn register(message: str, status: u16) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    let lines = pos.cart_lines()?
+    let cart = pos.cart_number()?
+    let waiting = pos.open_sale(cart)?
+    html(status, register_page(lines, cart, waiting, pos.Payments.mode(), message))
+}
+
+fn show_sale(id: i64, message: str) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    if pos.sale(id)? is .Some(s) {
+        let lines = pos.sale_lines(id)?
+        return html(200, sale_page(s, lines, pos.Payments.mode(), message))
+    }
+    plain(404, "No existe esa venta.\n")
+}
+
+fn open_sale_page(id: i64) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    let message: str = ""
+    try {
+        pos.refresh_sale(id)?
+    } catch {
+        pos.PayError { cause } => message.push("No se pudo consultar el estado: $cause")
+        _ => ?
+    }
+    show_sale(id, message)?
+}
+
+fn scan(body: str) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    let code = field(body, "code")
+    if pos.open_sale(pos.cart_number()?)? is .Some(_) { return register("Hay un cobro pendiente: cancélalo para cambiar el carrito.", 409)? }
+    let problem = pos.barcode_problem(code)
+    if !problem.is_empty() { return register(problem, 400)? }
+    if !pos.add_to_cart(code)? { return register("No hay ningún producto con el código $code.", 404)? }
+    redirect("/")
+}
+
+fn remove(body: str) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    if pos.open_sale(pos.cart_number()?)? is .Some(_) { return register("Hay un cobro pendiente: cancélalo para cambiar el carrito.", 409)? }
+    pos.remove_from_cart(field(body, "code"))?
+    redirect("/")
+}
+
+fn pay(body: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Clock } fails { sql.Error } {
+    let method = field(body, "method")
+    if method != "qr" && method != "approved" && method != "declined" && method != "unreachable" {
+        return register("Medio de pago desconocido.", 400)?
+    }
+    try {
+        let id = pos.pay(number_of(field(body, "cart")), method)?
+        redirect("/sales/$id")
+    } catch {
+        pos.PayError { cause } => register("No se cobró: $cause. El carrito se conserva.", 502)?
+        pos.SaleError { cause } => register("No se cobró: $cause.", 409)?
+        _ => ?
+    }
+}
+
+fn import_store(store: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Fs } fails { sql.Error } {
+    let message: str = ""
+    if store != "easy" && store != "sodimac" {
+        message.push("Tienda desconocida.")
+    } else {
+        let series: u64 = if store == "easy" { 21 } else { 22 }
+        try {
+            let text = std.sys.Fs.read_text("/import/$store/listing.json")?
+            let done = pos.import_listing(series, text)?
+            message.push("Importados ${done.added} productos; ${done.skipped} sin precio se omitieron.")
+        } catch {
+            _ => message.push("No se pudo importar. ¿Ejecutaste antes el rastreador (crawler.real.main)?")
+        }
+    }
+    html(200, catalog_page(pos.products()?, pos.Payments.mode(), message, ""))
+}
+
+// Página de pago del simulador: hace las veces de Stripe Checkout.
+fn sim_page(id: str, message: str) -> http.Response needs { sql.Db } {
+    let body: str = "<h1>Pago simulado</h1>"
+    try {
+        let copy = id.clone()
+        let amount = sql"SELECT amount FROM sim_sessions WHERE id = $copy AND status = 'pending'".scalar<i64>()?
+        body.push("<div class=\"panel\"><p class=\"total\">${pos.pesos(amount.to_u64())}</p><form method=\"post\" action=\"/sim/pay/${escape_html(id)}\"><button type=\"submit\">Pagar</button></form></div>")
+    } catch {
+        _ => body.push("<p>${if message.is_empty() { "Este cobro ya no acepta pagos." } else { message }}</p>")
+    }
+    html(200, layout("", "Pago simulado", "Simulador", false, body))
+}
+
+fn sim_pay(id: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let copy = id.clone()
+    let changed = sql"UPDATE sim_sessions SET status = 'paid' WHERE id = $copy AND status = 'pending'".exec()?
+    sim_page(id, if changed == 1 { "Pago recibido. Mira la caja." } else { "" })
+}
+
+// Texto buscado, tomado de "?q=...".
+fn search_of(query: [u8]) -> str {
+    let found: str = ""
+    try {
+        found.push(field(std.bytes.to_str(query)?, "q"))
+    } catch {
+        _ => found.clear()
+    }
+    found
+}
+
+fn dashboard() -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    let paid = pos.count_where("paid")?
+    let by_qr = pos.count_where("qr")?
+    let numbers = Numbers { paid, amount: pos.paid_amount()?, unpaid: pos.count_where("unpaid")?, pending: pos.count_where("pending")?, by_card: paid - by_qr, by_qr }
+    let recent = pos.sales()?
+    let newest: Vec<Bar> = []
+    for v in recent {
+        if v.status == "paid" && newest.len() < 8 { newest.push(Bar { label: "${v.id}", value: v.total.to_u64() }) }
+    }
+    let latest: Vec<Bar> = []
+    let i = newest.len()
+    while i > 0 {
+        i = i - 1
+        latest.push(newest[i].clone())
+    }
+    let top: Vec<Bar> = []
+    for r in pos.best_sellers()? { top.push(Bar { label: r.name.clone(), value: r.units.to_u64() }) }
+    html(200, dashboard_page(numbers, recent, latest, top, pos.Payments.mode()))
+}
+
+// Guarda los colores elegidos si se pueden leer. El resaltado del menú sigue al texto del menú.
+fn choose_colors(body: str, current: pos.Theme) -> http.Response needs { pos.Payments } {
+    let side_text = field(body, "side_text")
+    let chosen = pos.Theme { mode: current.mode.clone(), side: field(body, "side"), side_text: side_text.clone(), accent: field(body, "accent"), text_light: field(body, "text_light"), text_dark: field(body, "text_dark"), highlight: side_text.clone() }
+    let problem = pos.theme_problem(chosen)
+    if !problem.is_empty() { return html(400, appearance_page(current, pos.Payments.mode(), problem)) }
+    remember(chosen, "/appearance")
+}
+
+// Guarda la apariencia en el navegador y vuelve a una pantalla.
+fn remember(theme: pos.Theme, target: str) -> http.Response {
+    redirect(target).with_header("set-cookie", pos.theme_cookie(theme))
+}
+
+// Vuelve a la pantalla desde donde se cambió el modo; solo a direcciones propias.
+fn back_to(route: str) -> str {
+    let target: str = "/appearance"
+    if route == "/dashboard" || route == "/" || route == "/sales" || route == "/catalog" || route == "/detector" { target = route.clone() }
+    target
+}
+
+fn stylesheet_response(theme: pos.Theme) -> http.Response {
+    http.Response.bytes(200, std.bytes.of_str(pos.theme_css(theme))).with_header("content-type", "text/css; charset=utf-8").with_header("cache-control", "no-store")
+}
+
+fn post(route: u32, id: str, body: str, cookie: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs, http.Client } fails { sql.Error } {
+    match route {
+        1 => scan(body)?
+        2 => remove(body)?
+        3 => pay(body)?
+        4 => {
+            let sale_id = number_of(id)
+            try {
+                pos.cancel_sale(sale_id)?
+                redirect("/sales/$sale_id")
+            } catch {
+                pos.PayError { cause } => show_sale(sale_id, "No se pudo cancelar: $cause")?
+                _ => ?
+            }
+        }
+        5 => import_store(field(body, "store"))?
+        6 => html(200, detector_page(capture_folders(), pos.Payments.mode(), analyze_capture(field(body, "folder"))))
+        7 => html(200, detector_page(capture_folders(), pos.Payments.mode(), analyze_url(field(body, "url"))))
+        17 => {
+            let mode = field(body, "mode")
+            let theme = pos.theme_from_cookie(cookie)
+            if pos.is_mode(mode) { theme.mode = mode.clone() }
+            remember(theme, back_to(field(body, "back")))
+        }
+        18 => {
+            let theme = pos.palette(field(body, "palette"))
+            theme.mode = pos.theme_from_cookie(cookie).mode.clone()
+            remember(theme, "/appearance")
+        }
+        19 => choose_colors(body, pos.theme_from_cookie(cookie))
+        20 => remember(pos.palette("oceano"), "/appearance")
+        _ => sim_pay(id)?
+    }
+}
+
+pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs, http.Client } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Post, "/scan", 1)?
+        b.add(.Post, "/cart/remove", 2)?
+        b.add(.Post, "/pay", 3)?
+        b.add(.Post, "/sales/{id}/cancel", 4)?
+        b.add(.Post, "/catalog/import", 5)?
+        b.add(.Post, "/detector/capture", 6)?
+        b.add(.Post, "/detector/url", 7)?
+        b.add(.Post, "/sim/pay/{id}", 8)?
+        b.add(.Get, "/sales", 10)?
+        b.add(.Get, "/sales/{id}", 11)?
+        b.add(.Get, "/catalog", 12)?
+        b.add(.Get, "/detector", 13)?
+        b.add(.Get, "/sim/pay/{id}", 14)?
+        b.add(.Get, "/paid", 15)?
+        b.add(.Get, "/dashboard", 16)?
+        b.add(.Post, "/appearance/mode", 17)?
+        b.add(.Post, "/appearance/palette", 18)?
+        b.add(.Post, "/appearance/colors", 19)?
+        b.add(.Post, "/appearance/reset", 20)?
+        b.add(.Get, "/appearance", 21)?
+        b.add(.Get, "/theme.css", 22)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(response) { return response }
+        let id: str = ""
+        let cookie: str = ""
+        if req.header("cookie") is .Some(c) { cookie.push(c) }
+        if req.param(0) is .Some(p) { id.push(p) }
+        try {
+            if (req.route_id >= 1 && req.route_id <= 8) || (req.route_id >= 17 && req.route_id <= 20) {
+                // Otra web no debe poder cobrar ni analizar desde tu navegador.
+                let site: str = req.header("sec-fetch-site") ?? "same-origin"
+                if site != "same-origin" && site != "none" { return plain(403, "Petición de otro sitio rechazada.\n") }
+                let body: str = ""
+                try {
+                    body.push(std.bytes.to_str(req.body_bytes())?)
+                } catch {
+                    _ => return plain(400, "Formulario ilegible.\n")
+                }
+                return post(req.route_id, id, body, cookie)?
+            }
+            match req.route_id {
+                10 => html(200, sales_page(pos.sales()?, pos.Payments.mode()))
+                11 => open_sale_page(number_of(id))?
+                12 => html(200, catalog_page(pos.products()?, pos.Payments.mode(), "", search_of(req.query())))
+                13 => html(200, detector_page(capture_folders(), pos.Payments.mode(), ""))
+                14 => sim_page(id, "")
+                16 => dashboard()?
+                21 => html(200, appearance_page(pos.theme_from_cookie(cookie), pos.Payments.mode(), ""))
+                22 => stylesheet_response(pos.theme_from_cookie(cookie))
+                15 => html(200, layout("", "Pago recibido", pos.Payments.mode(), false, "<h1>Pago recibido</h1><p>Puedes volver a la caja.</p>"))
+                _ => register("", 200)?
+            }
+        } catch {
+            _ => plain(500, "No se pudo leer la base de datos.\n")
+        }
+    }
+}
+
+pub fn main() fails { ConfigError, sql.Error, std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host } {
+        let secret: str = ""
+        if std.sys.Env.var("STRIPE_SECRET_KEY") is .Some(v) { secret.push(v.trim()) }
+        if !secret.is_empty() && !pos.is_test_key(secret) {
+            std.sys.Stdio.eprintln("STRIPE_SECRET_KEY no es una clave de prueba (sk_test_...). No se arranca.")
+            fail ConfigError { cause: "clave no permitida" }
+        }
+        std.sys.Fs.make_dir_all("data")?
+        provide { sql.sqlite.Open("data/pos.db", sql.sqlite.OpenOptions {}), http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+            pos.setup()?
+            std.sys.Stdio.eprintln("POS en el puerto 3000 (publicado por Pingap en http://127.0.0.1:8082)")
+            if secret.is_empty() {
+                provide { pos.Simulator, Web } { http.serve(3000)? }
+            } else {
+                provide { pos.Stripe(secret), Web } { http.serve(3000)? }
+            }
+        }
+    }
+}

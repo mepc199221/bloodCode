@@ -1,42 +1,48 @@
-## 1. Verificaciones previas
+## 1. Entorno y verificaciones
 
-- [ ] 1.1 Crear el contenedor con Blood 0.0.23, clang y wasm-ld; verificar `blood new`, `blood test` y `blood run`
-- [ ] 1.2 Prueba mínima de WASM: exportar una función Blood que reciba y devuelva texto y llamarla desde el navegador
-- [ ] 1.3 Verificar en una configuración mínima que Pingap sirve archivos estáticos y el tipo `application/wasm`
+- [x] 1.1 Instalar Podman y crear su máquina
+- [x] 1.2 Crear la imagen con Blood 0.0.23; verificar `blood new`, `blood test` y `blood run`
+- [x] 1.3 Probar lo mínimo: petición con `pkg/http`, espera entre peticiones, escritura de archivo y SQLite
 
-## 2. Entorno T3 Code y Blood Code
+## 2. Sitio de práctica
 
-- [ ] 2.1 Instalar T3 Code en Windows, registrar versión y conectar un agente
-- [ ] 2.2 Instalar Blood Code con versión fija, activarlo en una carpeta de prueba y revertirlo
-- [ ] 2.3 Escribir `guia/01-instalacion.md` con resultados esperados, advertencia y errores observados
+- [x] 2.1 Crear páginas paginadas, `robots.txt` y casos con errores
+- [x] 2.2 Publicarlo con Pingap en Podman y escribir la guía
 
-## 3. Lecciones de Blood
+## 3. Rastreador y lecciones
 
-- [ ] 3.1 Escribir lecciones de funciones, tipos y control de flujo con ejercicios y soluciones
-- [ ] 3.2 Escribir lecciones de errores, efectos y pruebas con ejercicios y soluciones
-- [ ] 3.3 Escribir la lección de conexión con JavaScript y enlazar fragmentos fijos de Blood Code
-- [ ] 3.4 Verificar que cada ejemplo da la salida documentada y cada ejercicio falla sin solución y pasa con ella
+- [x] 3.1 Descargador, con su lección y ejercicio
+- [x] 3.2 Parser HTML, con pruebas, lección y ejercicio
+- [x] 3.3 Spider y salida JSON y CSV, con lección y ejercicio
+- [x] 3.4 Cola, paginación y deduplicación, con lección y ejercicio
+- [x] 3.5 SQLite sin duplicados, con lección y ejercicio
+- [x] 3.6 `robots.txt`, intervalo y límite de páginas, con lección y ejercicio
+- [x] 3.7 Descarga concurrente como lección opcional
 
-## 4. App de lista de tareas
+## 4. Pruebas y cierre
 
-- [ ] 4.1 Implementar la lógica pura en Blood (agregar, completar, eliminar, contar, validar)
-- [ ] 4.2 Escribir pruebas unitarias, incluida una con semillas
-- [ ] 4.3 Implementar exportaciones WASM, puente JavaScript, página y persistencia
-- [ ] 4.4 Crear el comando de compilación y documentarlo
+- [x] 4.1 Prueba de integración y comando único que guarde las salidas
+- [ ] 4.2 Guía de T3 Code y Blood Code (instalar, verificar, revertir): escrita en `guide/01-blood-code.md`, falta ejecutarla en Windows
+- [x] 4.3 README y recorrido completo desde un clon limpio
 
-## 5. Despliegue con Pingap
+## 5. Formulario web
 
-- [ ] 5.1 Crear Compose y configuración con versión fija, puertos locales y contraseña por variable de entorno
-- [ ] 5.2 Escribir `guia/03-despliegue.md` explicando cada bloque, validación y registros
+- [x] 5.1 Servidor en Blood con formulario guiado, resultados y descargas
+- [x] 5.2 Publicarlo con Pingap y crear `deploy/start.ps1`
+- [x] 5.3 Pruebas HTTP y de navegador con Playwright
 
-## 6. Pruebas y evidencias
+## 6. Rediseño, rendimiento y capturas
 
-- [ ] 6.1 Escribir pruebas HTTP contra Pingap
-- [ ] 6.2 Escribir pruebas de navegador para todos los escenarios de la app, con captura, video y traza
-- [ ] 6.3 Crear el comando que ejecuta los tres niveles y guarda los reportes
-- [ ] 6.4 Escribir `guia/04-pruebas.md`: cómo leer reportes y ejercicio de fallo provocado
+- [x] 6.1 Capturar cada petición en JSON y medir tiempos
+- [x] 6.2 Rediseñar la interfaz con Laboratorio, Tutorial y Capturas
+- [x] 6.3 Ampliar las pruebas de navegador
 
-## 7. Cierre
+## 7. Spiders de tienda
 
-- [ ] 7.1 Escribir el README con el recorrido y los prerrequisitos
-- [ ] 7.2 Seguir la guía completa desde un clon limpio y corregir lo que falle
+- [x] 7.1 Detectar bloqueos y detener el rastreo
+- [x] 7.2 Spiders de menú, listado, ficha e inventario con pruebas y guía
+
+## Validación con tiendas reales
+
+- [x] Spiders de menú, listado y ficha para Easy y Sodimac a partir de `__NEXT_DATA__`, con pruebas sin red
+- [x] Video y reporte `validation/REPORT.md` con capturas de pantalla

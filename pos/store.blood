@@ -1,0 +1,210 @@
+namespace pos
+
+// Catálogo, carrito y ventas en SQLite. Hay una sola caja.
+
+@derive(sql.Row)
+pub struct Product { pub code: str, pub name: str, pub price: i64 }
+
+@derive(sql.Row)
+pub struct Line { pub code: str, pub name: str, pub price: i64, pub quantity: i64 }
+
+@derive(sql.Row)
+pub struct Sale {
+    pub id: i64
+    pub created: str
+    pub total: i64
+    pub method: str
+    pub status: str
+    pub provider_id: str
+    pub url: str
+    pub millis: i64
+    pub cart: i64
+    pub detail: str
+}
+
+pub fn setup() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS products(code TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, source TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS cart(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS register(id INTEGER PRIMARY KEY, cart INTEGER NOT NULL, token TEXT NOT NULL); INSERT OR IGNORE INTO register(id, cart, token) VALUES(1, 1, lower(hex(randomblob(8)))); CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, created TEXT NOT NULL, total INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT NOT NULL, url TEXT NOT NULL, millis INTEGER NOT NULL, cart INTEGER NOT NULL, detail TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS one_payment_per_cart ON sales(cart) WHERE status IN ('paid', 'pending'); CREATE TABLE IF NOT EXISTS sale_lines(sale INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sim_sessions(id TEXT PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL)")?
+    seed()?
+}
+
+// Catálogo de ejemplo. Los códigos son internos y se calculan.
+fn seed() needs { sql.Db } fails { sql.Error } {
+    let names: [str; 8] = ["Martillo carpintero", "Set de destornilladores", "Cinta métrica 5 m", "Guantes de trabajo", "Ampolleta LED 9 W", "Brocha 3 pulgadas", "Cinta adhesiva", "Candado 40 mm"]
+    let prices: [u64; 8] = [6990, 9990, 2990, 1990, 1490, 2490, 990, 4990]
+    for i in 0..8u64 {
+        let _ = add_product(20, "demo-$i", names[i], prices[i])?
+    }
+}
+
+// Añade un producto si su origen no está ya. Devuelve su código.
+pub fn add_product(series: u64, source: str, name: str, price: u64) -> str needs { sql.Db } fails { sql.Error } {
+    let origin_key = source.clone()
+    if sql"SELECT code FROM products WHERE source = $origin_key".scalar_opt<str>()? is .Some(code) { return code }
+    let like = "$series%"
+    let used = sql"SELECT COUNT(*) FROM products WHERE code LIKE $like".scalar<i64>()?
+    let code = internal_code(series, used.to_u64() + 1)
+    let c = code.clone()
+    let n = name.clone()
+    let s = source.clone()
+    let _ = sql"INSERT INTO products(code, name, price, source) VALUES($c, $n, $price, $s)".exec()?
+    code
+}
+
+pub fn products() -> Vec<Product> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT code, name, price FROM products ORDER BY code".query_as<Product>()?
+}
+
+// false si el código no está en el catálogo.
+pub fn add_to_cart(code: str) -> bool needs { sql.Db } fails { sql.Error } {
+    let c = code.clone()
+    if sql"SELECT COUNT(*) FROM products WHERE code = $c".scalar<i64>()? == 0 { return false }
+    let d = code.clone()
+    let _ = sql"INSERT INTO cart(code, quantity) VALUES($d, 1) ON CONFLICT(code) DO UPDATE SET quantity = quantity + 1".exec()?
+    true
+}
+
+pub fn remove_from_cart(code: str) needs { sql.Db } fails { sql.Error } {
+    let c = code.clone()
+    let _ = sql"DELETE FROM cart WHERE code = $c".exec()?
+}
+
+pub fn cart_lines() -> Vec<Line> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT p.code AS code, p.name AS name, p.price AS price, c.quantity AS quantity FROM cart c JOIN products p ON p.code = c.code ORDER BY c.rowid".query_as<Line>()?
+}
+
+pub fn total_of(lines: Vec<Line>) -> u64 {
+    let total: i64 = 0
+    for l in lines { total = total + l.price * l.quantity }
+    total.to_u64()
+}
+
+pub fn cart_number() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT cart FROM register WHERE id = 1".scalar<i64>()?
+}
+
+// El carrito se pagó: se vacía y pasa a tener otro número.
+fn close_cart(number: i64) needs { sql.Db } fails { sql.Error } {
+    if cart_number()? != number { return }
+    let _ = sql"DELETE FROM cart".exec()?
+    let _ = sql"UPDATE register SET cart = cart + 1 WHERE id = 1".exec()?
+}
+
+pub fn sale(id: i64) -> Option<Sale> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, created, total, method, status, provider_id, url, millis, cart, detail FROM sales WHERE id = $id".query_opt<Sale>()?
+}
+
+pub fn sales() -> Vec<Sale> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, created, total, method, status, provider_id, url, millis, cart, detail FROM sales ORDER BY id DESC LIMIT 100".query_as<Sale>()?
+}
+
+pub fn sale_lines(id: i64) -> Vec<Line> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT code, name, price, quantity FROM sale_lines WHERE sale = $id".query_as<Line>()?
+}
+
+// Venta del carrito que ya está pagada o esperando pago, si existe.
+pub fn open_sale(number: i64) -> Option<i64> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id FROM sales WHERE cart = $number AND status IN ('paid', 'pending')".scalar_opt<i64>()?
+}
+
+fn declined_count(number: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT COUNT(*) FROM sales WHERE cart = $number AND status <> 'paid'".scalar<i64>()?
+}
+
+fn record(lines: Vec<Line>, number: i64, method: str, p: Payment, millis: i64) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let created = std.time.format_rfc3339(std.sys.Clock.wall())
+    let total = total_of(lines)
+    let m = method.clone()
+    let status = p.status.clone()
+    let provider_id = p.id.clone()
+    let url = p.url.clone()
+    let detail = p.detail.clone()
+    let _ = sql"INSERT INTO sales(created, total, method, status, provider_id, url, millis, cart, detail) VALUES($created, $total, $m, $status, $provider_id, $url, $millis, $number, $detail) ON CONFLICT DO NOTHING".exec()?
+    let id = sql"SELECT MAX(id) FROM sales WHERE cart = $number".scalar<i64>()?
+    for l in lines {
+        let code = l.code.clone()
+        let name = l.name.clone()
+        let price = l.price
+        let quantity = l.quantity
+        let _ = sql"INSERT INTO sale_lines(sale, code, name, price, quantity) SELECT $id, $code, $name, $price, $quantity WHERE NOT EXISTS(SELECT 1 FROM sale_lines WHERE sale = $id AND code = $code)".exec()?
+    }
+    if p.status == "paid" { close_cart(number)? }
+    id
+}
+
+pub struct SaleError { pub cause: str }
+
+// Cobra el carrito `number`. Repetir el envío devuelve la misma venta.
+// `method`: "approved", "declined", "unreachable" (caja) o "qr".
+pub fn pay(number: i64, method: str) -> i64 needs { sql.Db, Payments, std.sys.Clock } fails { sql.Error, PayError, SaleError } {
+    if open_sale(number)? is .Some(id) { return id }
+    if number != cart_number()? { fail SaleError { cause: "ese carrito ya no existe" } }
+    let lines = cart_lines()?
+    if lines.len() == 0 { fail SaleError { cause: "el carrito está vacío" } }
+    let total = total_of(lines)
+    // La clave cambia solo tras un rechazo: si no hubo respuesta, reintentar no cobra dos veces.
+    // El identificador de la instalación evita repetir claves si se borra la base de datos.
+    let token = sql"SELECT token FROM register WHERE id = 1".scalar<str>()?
+    let key = "pos-$token-$number-${declined_count(number)?}-$method-$total"
+    let before = std.sys.Clock.now()
+    let payment = if method == "qr" {
+        Payments.checkout(total, "Venta en caja, carrito $number", key)?
+    } else {
+        Payments.charge(total, method, key)?
+    }
+    let millis = ((std.sys.Clock.now() - before) / 1_000_000).to_i64()
+    record(lines, number, method, payment, millis)?
+}
+
+// Consulta al proveedor una venta pendiente y la actualiza.
+pub fn refresh_sale(id: i64) needs { sql.Db, Payments } fails { sql.Error, PayError } {
+    if sale(id)? is .Some(s) {
+        if s.status != "pending" { return }
+        let p = Payments.status(s.provider_id)?
+        if p.status == "pending" { return }
+        let status = p.status.clone()
+        let _ = sql"UPDATE sales SET status = $status WHERE id = $id AND status = 'pending'".exec()?
+        if p.status == "paid" { close_cart(s.cart)? }
+    }
+}
+
+pub fn cancel_sale(id: i64) needs { sql.Db, Payments } fails { sql.Error, PayError } {
+    if sale(id)? is .Some(s) {
+        if s.status != "pending" { return }
+        try {
+            Payments.cancel(s.provider_id)?
+        } catch {
+            PayError { cause } => {
+                // Puede que ya se haya pagado: manda lo que diga el proveedor.
+                refresh_sale(id)?
+                return
+            }
+        }
+        let _ = sql"UPDATE sales SET status = 'cancelled' WHERE id = $id AND status = 'pending'".exec()?
+    }
+}
+
+// ---------- Cifras del panel ----------
+
+@derive(sql.Row)
+pub struct Ranked { pub name: str, pub units: i64 }
+
+pub fn count_where(condition: str) -> u64 needs { sql.Db } fails { sql.Error } {
+    let n = if condition == "paid" {
+        sql"SELECT COUNT(*) FROM sales WHERE status = 'paid'".scalar<i64>()?
+    } else if condition == "pending" {
+        sql"SELECT COUNT(*) FROM sales WHERE status = 'pending'".scalar<i64>()?
+    } else if condition == "qr" {
+        sql"SELECT COUNT(*) FROM sales WHERE status = 'paid' AND method = 'qr'".scalar<i64>()?
+    } else {
+        sql"SELECT COUNT(*) FROM sales WHERE status NOT IN ('paid', 'pending')".scalar<i64>()?
+    }
+    n.to_u64()
+}
+
+pub fn paid_amount() -> u64 needs { sql.Db } fails { sql.Error } {
+    sql"SELECT COALESCE(SUM(total), 0) FROM sales WHERE status = 'paid'".scalar<i64>()?.to_u64()
+}
+
+pub fn best_sellers() -> Vec<Ranked> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT l.name AS name, SUM(l.quantity) AS units FROM sale_lines l JOIN sales s ON s.id = l.sale WHERE s.status = 'paid' GROUP BY l.code, l.name ORDER BY units DESC, l.name LIMIT 4".query_as<Ranked>()?
+}

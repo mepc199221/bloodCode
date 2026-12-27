@@ -1,0 +1,144 @@
+namespace pos
+
+// Apariencia: modo, paletas y colores propios. Cada navegador guarda la suya en una cookie;
+// la hoja de estilo se genera con lo que envía.
+
+pub struct Theme {
+    pub mode: str        // "auto", "light" o "dark"
+    pub side: str        // fondo del menú lateral
+    pub side_text: str
+    pub accent: str      // botones, enlaces y gráficos
+    pub text_light: str  // texto en modo claro
+    pub text_dark: str   // texto en modo oscuro
+    pub highlight: str   // marca de la sección actual
+}
+
+// Fondos de las tarjetas, contra los que se mide el contraste.
+const LIGHT_SHEET: str = "#ffffff"
+const DARK_SHEET: str = "#18232a"
+
+pub fn palette_names() -> Vec<str> { ["oceano", "bosque", "vino", "grafito", "arena"] }
+
+fn colors(side: str, side_text: str, accent: str, text_light: str, text_dark: str, highlight: str) -> Theme {
+    Theme { mode: "auto", side: side.clone(), side_text: side_text.clone(), accent: accent.clone(), text_light: text_light.clone(), text_dark: text_dark.clone(), highlight: highlight.clone() }
+}
+
+// Una paleta desconocida da la inicial.
+pub fn palette(name: str) -> Theme {
+    match name {
+        "bosque" => colors("#1f4d3a", "#ffffff", "#2e6f4e", "#1a2e24", "#e3efe8", "#d6ee8f")
+        "vino" => colors("#5a1f33", "#ffffff", "#9e2b4f", "#33202a", "#f2e6ea", "#ffc2a8")
+        "grafito" => colors("#2b3138", "#ffffff", "#46637f", "#20262c", "#e6e9ec", "#8fd3ff")
+        "arena" => colors("#efe3cc", "#3a2c17", "#8a5a16", "#33291a", "#f1e9da", "#8a5a16")
+        _ => colors("#1b4a6e", "#ffffff", "#2f7a7c", "#17303f", "#e4edf0", "#c8ef9f")
+    }
+}
+
+// Solo "#rrggbb": el valor termina dentro de la hoja de estilo.
+pub fn is_color(t: str) -> bool {
+    if t.len() != 7 || t.byte(0) != 35 { return false }
+    for k in 1..7u64 {
+        let b = t.byte(k)
+        if !((b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)) { return false }
+    }
+    true
+}
+
+fn channel(hex: str) -> f64 {
+    let v = (std.num.parse_u64_radix(hex, 16) catch { _ => 0 }).to_f64() / 255.0
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+fn luminance(color: str) -> f64 {
+    0.2126 * channel(color[1..3]) + 0.7152 * channel(color[3..5]) + 0.0722 * channel(color[5..7])
+}
+
+// Contraste WCAG entre dos colores válidos, de 1 a 21.
+pub fn contrast(a: str, b: str) -> f64 {
+    let x = luminance(a)
+    let y = luminance(b)
+    let (high, low) = if x > y { (x, y) } else { (y, x) }
+    (high + 0.05) / (low + 0.05)
+}
+
+// "" si los colores se pueden usar; si no, el primer motivo.
+pub fn theme_problem(t: Theme) -> str {
+    let problem: str = ""
+    if !is_color(t.side) || !is_color(t.side_text) || !is_color(t.accent) || !is_color(t.text_light) || !is_color(t.text_dark) {
+        problem.push("Cada color debe tener el formato #rrggbb.")
+    } else if contrast(t.side_text, t.side) < 4.5 {
+        problem.push("El texto del menú no se lee sobre el color del menú.")
+    } else if contrast(t.accent, LIGHT_SHEET) < 4.5 {
+        problem.push("El acento es demasiado claro: no se leería sobre fondo blanco.")
+    } else if contrast(t.text_light, LIGHT_SHEET) < 4.5 {
+        problem.push("El texto del modo claro no se lee sobre fondo blanco.")
+    } else if contrast(t.text_dark, DARK_SHEET) < 4.5 {
+        problem.push("El texto del modo oscuro no se lee sobre fondo oscuro.")
+    }
+    problem
+}
+
+fn light_tokens(t: Theme) -> str {
+    "color-scheme:light;--bg:#dfe3e4;--sheet:$LIGHT_SHEET;--band:#f1f3f3;--text:${t.text_light};--muted:#54646c;--rule:#d5dcde;--heading:color-mix(in srgb,${t.accent} 35%,${t.text_light});--accent:${t.accent};--on-accent:#fff;--danger:#9e0b25;--good:#1d6b4f;--warn:#8a5a00"
+}
+
+fn dark_tokens(t: Theme) -> str {
+    "color-scheme:dark;--bg:#0f171c;--sheet:$DARK_SHEET;--band:#111b21;--text:${t.text_dark};--muted:#9fb2bb;--rule:#2c3c45;--heading:${t.text_dark};--accent:color-mix(in srgb,${t.accent} 50%,#fff);--on-accent:#0b1418;--danger:#ff8fa3;--good:#6fd3a6;--warn:#f0bd5c"
+}
+
+// Las variables de color según lo guardado. El menú lateral es igual en ambos modos.
+pub fn theme_css(t: Theme) -> str {
+    let s: str = ":root{--side:${t.side};--side-text:${t.side_text};--side-soft:color-mix(in srgb,${t.side} 82%,${t.side_text});--highlight:${t.highlight};"
+    let base: str = if t.mode == "dark" { dark_tokens(t) } else { light_tokens(t) }
+    s.push("$base}")
+    if t.mode == "auto" { s.push("@media (prefers-color-scheme:dark){:root{${dark_tokens(t)}}}") }
+    s.push("#mode-${t.mode}{background:var(--accent);color:var(--on-accent)}")
+    s
+}
+
+pub const THEME_COOKIE: str = "pos_theme"
+
+// "auto.1b4a6e.ffffff...": el modo y los seis colores sin "#".
+pub fn theme_value(t: Theme) -> str {
+    let s: str = "${t.mode}"
+    let list: [str; 6] = [t.side.clone(), t.side_text.clone(), t.accent.clone(), t.text_light.clone(), t.text_dark.clone(), t.highlight.clone()]
+    for i in 0..6u64 { s.push(".${list[i][1..list[i].len()]}") }
+    s
+}
+
+pub fn is_mode(mode: str) -> bool { mode == "auto" || mode == "light" || mode == "dark" }
+
+// La cookie la puede editar cualquiera: si algo no es válido, se usa la apariencia inicial.
+fn parse_value(value: str) -> Theme {
+    let parts: Vec<str> = []
+    let rest: str = value.clone()
+    while parts.len() < 7 {
+        let cut = rest.find(".") ?? rest.len()
+        parts.push(rest[0..cut].clone())
+        if cut >= rest.len() { break }
+        rest = rest[cut + 1..rest.len()].clone()
+    }
+    if parts.len() != 7 || !is_mode(parts[0]) { return palette("oceano") }
+    let t = Theme { mode: parts[0].clone(), side: "#${parts[1]}", side_text: "#${parts[2]}", accent: "#${parts[3]}", text_light: "#${parts[4]}", text_dark: "#${parts[5]}", highlight: "#${parts[6]}" }
+    if !theme_problem(t).is_empty() || !is_color(t.highlight) { return palette("oceano") }
+    t
+}
+
+// Lee la apariencia de la cabecera "cookie" de la petición.
+pub fn theme_from_cookie(header: str) -> Theme {
+    let prefix = "$THEME_COOKIE="
+    let rest: str = header.clone()
+    while !rest.is_empty() {
+        let cut = rest.find(";") ?? rest.len()
+        let pair = rest[0..cut].trim()
+        if pair.starts_with(prefix) { return parse_value(pair[prefix.len()..pair.len()].clone()) }
+        if cut >= rest.len() { break }
+        rest = rest[cut + 1..rest.len()].clone()
+    }
+    palette("oceano")
+}
+
+// Cabecera Set-Cookie: dura un año y no la envían otros sitios al hacer formularios.
+pub fn theme_cookie(t: Theme) -> str {
+    "$THEME_COOKIE=${theme_value(t)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"
+}

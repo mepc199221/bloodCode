@@ -1,0 +1,20 @@
+namespace pos.web
+
+test "scales chart values and survives no data" {
+    assert scaled(50, 100, 130) == 65
+    assert scaled(0, 0, 130) == 0
+    assert bar_chart([], "x").contains("Sin datos")
+    assert line_chart([]).contains("Sin ventas")
+}
+
+test "computes the approval percentage" {
+    assert approval(Numbers { paid: 3, amount: 0, unpaid: 1, pending: 5, by_card: 0, by_qr: 0 }) == 75
+    assert approval(Numbers { paid: 0, amount: 0, unpaid: 0, pending: 0, by_card: 0, by_qr: 0 }) == 0
+}
+
+test "search matches name or code without case" {
+    assert matches("Martillo carpintero", "2000000000015", "MARTI")
+    assert matches("Martillo", "2000000000015", "0015")
+    assert matches("Martillo", "1", "")
+    assert !matches("Martillo", "1", "brocha")
+}

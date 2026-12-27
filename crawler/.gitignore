@@ -1,0 +1,5 @@
+.blood/
+/crawler
+*.db
+output/
+captures/

@@ -1,0 +1,40 @@
+namespace pos
+
+// Códigos EAN-13. El prefijo 2 está reservado para uso interno de una tienda.
+
+// Dígito verificador de los 12 primeros dígitos.
+pub fn check_digit(twelve: str) -> u64 {
+    let sum: u64 = 0
+    for k in 0..twelve.len() {
+        let digit = twelve.byte(k).to_u64() - 48
+        sum = sum + if k % 2 == 0 { digit } else { digit * 3 }
+    }
+    (10 - sum % 10) % 10
+}
+
+fn all_digits(t: str) -> bool {
+    for k in 0..t.len() {
+        let b = t.byte(k)
+        if b < 48 || b > 57 { return false }
+    }
+    true
+}
+
+// "" si el código es válido; si no, el motivo.
+pub fn barcode_problem(code: str) -> str {
+    let problem: str = ""
+    if code.len() != 13 || !all_digits(code) {
+        problem.push("El código debe tener 13 dígitos.")
+    } else if check_digit(code[0..12]) != code.byte(12).to_u64() - 48 {
+        problem.push("El dígito verificador no coincide: vuelve a escanear.")
+    }
+    problem
+}
+
+// Código interno número `sequence` de la serie `series` (20 a 29).
+pub fn internal_code(series: u64, sequence: u64) -> str {
+    let n: str = "$sequence"
+    while n.len() < 10 { n = "0$n" }
+    let body = "$series$n"
+    "$body${check_digit(body)}"
+}

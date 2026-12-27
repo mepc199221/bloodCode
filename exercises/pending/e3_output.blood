@@ -1,0 +1,8 @@
+namespace exercises.e3
+
+pub struct Book { pub title: str, pub cents: i64 }
+
+// Ejercicio 3: suma el precio en céntimos de todos los libros.
+pub fn total(books: Vec<Book>) -> i64 {
+    0 // TODO
+}

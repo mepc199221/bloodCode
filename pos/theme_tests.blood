@@ -1,0 +1,36 @@
+namespace pos
+
+test "measures contrast" {
+    assert contrast("#000000", "#ffffff") > 20.9
+    assert contrast("#777777", "#777777") < 1.01
+}
+
+test "every palette is readable" {
+    for name in palette_names() { assert theme_problem(palette(name)).is_empty() }
+}
+
+test "rejects unreadable or malformed colors" {
+    let t = palette("oceano")
+    t.text_light = "#eeeeee"
+    assert !theme_problem(t).is_empty()
+    assert !is_color("red") && !is_color("#12345;") && !is_color("#1234567")
+}
+
+test "writes dark variables only when asked" {
+    let t = palette("oceano")
+    assert theme_css(t).contains("prefers-color-scheme")
+    t.mode = "light"
+    assert !theme_css(t).contains("color-scheme:dark")
+    t.mode = "dark"
+    assert theme_css(t).contains("color-scheme:dark") && !theme_css(t).contains("color-scheme:light")
+}
+
+test "the cookie keeps the choice and ignores tampering" {
+    let t = palette("vino")
+    t.mode = "dark"
+    let back = theme_from_cookie("a=1; pos_theme=${theme_value(t)}; b=2")
+    assert back.mode == "dark" && back.side == t.side && back.highlight == t.highlight
+    assert theme_from_cookie("").side == palette("oceano").side
+    assert theme_from_cookie("pos_theme=dark.red.ffffff.000000.000000.ffffff.ffffff").side == palette("oceano").side
+    assert theme_from_cookie("pos_theme=x").mode == "auto"
+}

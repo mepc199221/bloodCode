@@ -1,0 +1,90 @@
+namespace crawler
+
+// Qué buscar en cada página, por nombre de clase CSS.
+pub struct Selectors {
+    pub item: str = "book"
+    pub title: str = "title"
+    pub author: str = "author"
+    pub price: str = "price"
+}
+
+@derive(std.Json, sql.Row)
+pub struct Record {
+    pub title: str
+    pub author: str
+    pub price: str
+    pub cents: i64
+    pub url: str
+}
+
+pub struct Extraction {
+    pub records: Vec<Record>
+    pub invalid: Vec<str>
+}
+
+// Texto del primer descendiente de `item` que tiene la clase pedida.
+fn field_text(nodes: Vec<Node>, item: u64, class_name: str) -> str {
+    let k = item + 1
+    while k < nodes.len() {
+        if has_class(nodes[k], class_name) && is_descendant(nodes, k, item) {
+            return decode_entities(nodes[k].text.trim())
+        }
+        k = k + 1
+    }
+    ""
+}
+
+// Convierte "12.50" en 1250. Devuelve -1 si no es un precio.
+pub fn cents(price: str) -> i64 {
+    let total: i64 = 0
+    let digits: u64 = 0
+    let decimals: u64 = 0
+    let dot = false
+    for k in 0..price.len() {
+        let b = price.byte(k)
+        if b >= 48 && b <= 57 {
+            if digits >= 12 { return -1 }
+            total = total * 10 + (b - 48).to_i64()
+            digits = digits + 1
+            if dot { decimals = decimals + 1 }
+        } else if b == 46 && !dot && digits > 0 {
+            dot = true
+        } else {
+            return -1
+        }
+    }
+    if digits == 0 || decimals > 2 { return -1 }
+    for _ in decimals..2 { total = total * 10 }
+    total
+}
+
+pub fn extract(nodes: Vec<Node>, sel: Selectors, url: str) -> Extraction {
+    let records: Vec<Record> = []
+    let invalid: Vec<str> = []
+    for k in 0..nodes.len() {
+        if !has_class(nodes[k], sel.item) { continue }
+        let title = field_text(nodes, k, sel.title)
+        let author = field_text(nodes, k, sel.author)
+        let price = field_text(nodes, k, sel.price)
+        let c = cents(price)
+        if title.is_empty() {
+            invalid.push("$url: un elemento sin título")
+        } else if c < 0 {
+            invalid.push("$url: \"$title\" sin precio válido")
+        } else {
+            records.push(Record { title, author, price, cents: c, url: url.clone() })
+        }
+    }
+    Extraction { records, invalid }
+}
+
+pub fn links(nodes: Vec<Node>, url: str) -> Vec<str> {
+    let items: Vec<str> = []
+    for node in nodes {
+        if node.tag == "a" {
+            let target = resolve(url, node.href)
+            if !target.is_empty() { items.push(target) }
+        }
+    }
+    items
+}

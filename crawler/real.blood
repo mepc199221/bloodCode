@@ -1,0 +1,81 @@
+namespace crawler.real
+
+// Pasada de validación en tiendas reales: portada, un listado y una ficha.
+// Respeta robots.txt, espera entre peticiones y se detiene ante un bloqueo.
+// Se ejecuta con: blood run crawler.real.main
+
+// Descarga una página permitida. Devuelve "" si no se pudo o no se debe.
+fn visit(url: str, disallowed: Vec<str>, started_at: u64, mut captures: Vec<crawler.Capture>, mut warnings: Vec<str>) -> str needs { crawler.Fetcher, std.sys.Clock } {
+    let html: str = ""
+    if !crawler.is_allowed(disallowed, crawler.path(url)) {
+        warnings.push("$url: prohibida por robots.txt")
+        return html
+    }
+    std.time.sleep(std.time.millis(2000))
+    try {
+        let p = crawler.measure(url, started_at, mut captures)?
+        if crawler.detect_block(p.status, p.body) is .Some(reason) {
+            warnings.push("$url: $reason")
+        } else if p.status != 200 {
+            warnings.push("$url: el servidor respondió ${p.status}")
+        } else {
+            html.push(p.body)
+        }
+    } catch {
+        crawler.FetchError { cause } => warnings.push("$url: $cause")
+    }
+    html
+}
+
+fn store(name: str, home: str, listing_url: str) needs { crawler.Fetcher, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let started_at = std.sys.Clock.now()
+    let captures: Vec<crawler.Capture> = []
+    let warnings: Vec<str> = []
+    let menu: Vec<crawler.Category> = []
+    let listing: Vec<crawler.StoreProduct> = []
+    let pages: Vec<crawler.StoreProductPage> = []
+    let disallowed = crawler.disallowed_for(crawler.origin(home), started_at, mut captures)
+    let html = visit(home, disallowed, started_at, mut captures, mut warnings)
+    // Si la portada falla, no se insiste con más páginas de esa tienda.
+    if !html.is_empty() && !listing_url.is_empty() {
+        try {
+            menu = if name == "easy" { crawler.easy_menu(html)? } else { crawler.sodimac_menu(html)? }
+            let list_html = visit(listing_url, disallowed, started_at, mut captures, mut warnings)
+            if !list_html.is_empty() {
+                listing = if name == "easy" { crawler.easy_listing(list_html)? } else { crawler.sodimac_listing(list_html)? }
+            }
+            if listing.len() > 0 {
+                let target = listing[0].url.clone()
+                let product_html = visit(target, disallowed, started_at, mut captures, mut warnings)
+                if !product_html.is_empty() {
+                    let page = if name == "easy" { crawler.easy_product(product_html, target)? } else { crawler.sodimac_product(product_html, target)? }
+                    pages.push(move page)
+                }
+            }
+        } catch {
+            std.json.Bad { expected, .. } => warnings.push("$name: el JSON no tiene la forma esperada (se esperaba $expected)")
+        }
+    }
+    let folder = "output/real/$name"
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.write_text("$folder/menu.json", std.json.encode<Vec<crawler.Category>>(menu))?
+    std.sys.write_text("$folder/listing.json", std.json.encode<Vec<crawler.StoreProduct>>(listing))?
+    std.sys.write_text("$folder/product.json", std.json.encode<Vec<crawler.StoreProductPage>>(pages))?
+    let result = crawler.CrawlResult { records: [], visited: [], warnings: warnings.clone(), captures, total_us: (std.sys.Clock.now() - started_at) / 1000 }
+    let id = crawler.save_captures(result, home, "captures")?
+    std.sys.write_text("$folder/capture_id.txt", id)?
+    for c in result.captures { std.sys.Stdio.write_out("  ${c.status}  ${c.microseconds / 1000} ms  ${c.bytes} bytes  ${c.url}\n")? }
+    for w in warnings { std.sys.Stdio.write_out("  aviso: $w\n")? }
+    std.sys.Stdio.write_out("$name: menu ${menu.len()}, listado ${listing.len()}, fichas ${pages.len()}\n")?
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        provide { http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()), crawler.HttpFetcher } {
+            store("easy", "https://www.easy.cl/", "https://www.easy.cl/jardin-y-aire-libre/muebles-de-terrazas")?
+            store("sodimac", "https://www.sodimac.cl/sodimac-cl", "https://www.sodimac.cl/sodimac-cl/lista/cat3640005/Arboles-de-navidad")?
+            // Amazon: un único intento a la portada, sin listado ni ficha.
+            store("amazon", "https://www.amazon.com/", "")?
+        }
+    }
+}

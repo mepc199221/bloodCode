@@ -1,0 +1,29 @@
+# Pingap publica dos cosas: el sitio de práctica y la aplicación web del rastreador.
+
+# Sitio de práctica: archivos estáticos.
+[servers.practice]
+addr = "0.0.0.0:8080"
+locations = ["site"]
+access_log = "{method} {uri} {status}"
+
+[locations.site]
+path = "/"
+plugins = ["files"]
+
+[plugins.files]
+category = "directory"
+path = "/site"
+charset = "utf-8"
+
+# Aplicación web: reverse proxy hacia el servidor escrito en Blood.
+[servers.webapp]
+addr = "0.0.0.0:8081"
+locations = ["app"]
+access_log = "{method} {uri} {status}"
+
+[locations.app]
+path = "/"
+upstream = "blood"
+
+[upstreams.blood]
+addrs = ["127.0.0.1:3000"]

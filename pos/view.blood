@@ -1,0 +1,130 @@
+namespace pos.web
+
+// Estructura común: menú lateral, cabecera y estilo. Todo dato externo pasa por `escape_html`.
+
+pub fn escape_html(t: str) -> str {
+    let clean: str = ""
+    clean.push(t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"))
+    clean
+}
+
+// Iconos propios de línea, en una cuadrícula de 24.
+fn icon(name: str) -> str {
+    let d: str = match name {
+        "home" => "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"
+        "register" => "M3 4h2l2.5 11h10L20 7H6M9 20h.01M17 20h.01"
+        "sales" => "M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM8 8h8M8 12h8"
+        "catalog" => "M3 3h8l10 10-8 8L3 11zM8 8h.01"
+        "appearance" => "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2.2-.6-1.4.2-2.8 1.8-2.8H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10zM7.5 11h.01M10 7.5h.01M15 7.5h.01"
+        "detector" => "M3 6h18v12H3zM3 10h18M7 15h4"
+        _ => "M10.5 17a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13zM15.5 15.5L21 21"
+    }
+    "<svg class=\"icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"$d\"/></svg>"
+}
+
+fn stylesheet() -> str {
+    r#"
+:root{--serif:Constantia,Cambria,Georgia,serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.55 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:15rem minmax(0,1fr);min-height:100vh}
+h1,h2,h3{font-family:var(--serif);line-height:1.2;margin:0 0 .75rem;color:var(--heading)}
+h1{font-size:1.9rem;color:var(--accent);display:inline-block;border-bottom:3px solid var(--accent);padding-bottom:.15rem;margin-bottom:1.25rem}
+h2{font-size:1.2rem}
+a{color:var(--accent)}:focus-visible{outline:3px solid #e8a400;outline-offset:2px}
+.side{background:var(--side);color:var(--side-text)}
+.side .inner{position:sticky;top:0;padding:1.25rem 0}
+.brand{display:block;font:700 1.3rem var(--serif);letter-spacing:.04em;text-transform:uppercase;text-align:center;margin:0 1rem 1.25rem}
+.search{display:flex;align-items:center;background:var(--side-soft);padding:.35rem .9rem;margin-bottom:.75rem}
+.search input{flex:1;min-width:0;border:0;background:transparent;color:var(--side-text);font:inherit;padding:.4rem .5rem}
+.search input::placeholder{color:var(--side-text);opacity:.85}
+.search button{background:transparent;color:var(--side-text);border:0;padding:.25rem;line-height:0}
+.icon{width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.side nav a{display:flex;align-items:center;gap:1rem;color:var(--side-text);text-decoration:none;padding:.85rem 1.5rem;border-left:5px solid transparent}
+.side nav a:hover{background:color-mix(in srgb,var(--side-text) 8%,transparent)}
+.side nav a[aria-current]{background:color-mix(in srgb,var(--side-text) 14%,transparent);border-left-color:var(--highlight);font-weight:700}
+.modes{display:flex}.modes button{background:transparent;color:var(--text);border:1px solid var(--rule);border-radius:0;font-size:.85rem;padding:.25rem .7rem}
+.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}.swatches button{display:flex;flex-direction:column;gap:.5rem;background:var(--sheet);color:var(--text);border:3px solid var(--rule);text-transform:capitalize}.swatches button[aria-pressed=true]{border-color:var(--accent)}.swatches svg{width:100%;height:2.5rem}
+.pickers{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:1rem}.pickers label{display:flex;align-items:center;gap:.75rem}.pickers input{width:3.5rem;height:2.5rem;padding:.15rem}
+.top{background:var(--sheet);display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:1rem 2rem;padding:.9rem 1.5rem;border-bottom:1px solid var(--rule);text-align:right;line-height:1.3}
+.top small{display:block;color:var(--muted)}
+.band{background:var(--band);padding:.8rem 1.5rem;font:700 1rem var(--serif);color:var(--heading)}
+main{padding:1.5rem 1.5rem 3rem;max-width:72rem}
+.register{display:grid;grid-template-columns:1.2fr 1fr;gap:1rem;align-items:start}
+.panel{background:var(--sheet);border-radius:3px;padding:1.25rem;margin-bottom:1rem;overflow-x:auto}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.stat{text-align:center}.stat h2{margin:0}.stat p{margin:0;color:var(--muted);font-size:.85rem}
+.stat .big{font:700 2.8rem/1.2 var(--serif);color:var(--heading)}
+.row{display:grid;grid-template-columns:1fr 2fr;gap:1rem}.thirds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.row .panel,.thirds .panel{display:flex;flex-direction:column}
+.chart{width:100%;height:auto;display:block}
+.chart .grid{stroke:var(--rule);stroke-width:1}
+.chart .mark{fill:var(--accent)}.chart .line{fill:none;stroke:var(--accent);stroke-width:2}
+.chart .dot{fill:var(--accent);stroke:var(--sheet);stroke-width:2}
+.chart .track{fill:none;stroke:var(--band);stroke-width:14}.chart .arc{fill:none;stroke:var(--accent);stroke-width:14}
+.chart text{font:12px "Segoe UI",sans-serif;fill:var(--muted)}.chart text.value{font-weight:700;fill:var(--text);stroke:var(--sheet);stroke-width:4px;paint-order:stroke}
+.chart text.center{font:700 30px var(--serif);fill:var(--accent)}
+.meter{margin-bottom:.85rem;font-size:.9rem}.meter span{display:flex;justify-content:space-between;gap:1rem}
+.meter i{display:block;height:.8rem;background:var(--band);margin-top:.2rem}.meter b{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0}
+.list{list-style:none;padding:0;margin:0 0 1rem}.list li{padding:.5rem 0;border-bottom:1px solid var(--rule)}
+.action{display:block;margin-top:auto;text-align:center;background:var(--accent);color:var(--on-accent);text-decoration:none;padding:.55rem;font-weight:600}
+input,select{font:inherit;padding:.5rem;border:2px solid #8ea0a8;border-radius:3px;background:var(--sheet);color:var(--text);max-width:100%}
+.scan input{width:100%;font-size:1.5rem;letter-spacing:.08em}
+button{font:600 1rem "Segoe UI",sans-serif;padding:.6rem 1.1rem;border:2px solid var(--accent);border-radius:3px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+button.plain{background:transparent;color:var(--heading);border-color:var(--heading)}button.small{padding:.15rem .6rem;font-size:.85rem}
+.buttons{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1rem}
+table{width:100%;border-collapse:collapse}th{color:var(--heading);font-family:var(--serif)}th,td{text-align:left;padding:.5rem;border-bottom:1px solid var(--rule);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.total{font:700 2.6rem var(--serif);color:var(--heading);text-align:right;margin:.5rem 0}
+.error{color:var(--danger);border-left:4px solid var(--danger);padding:.5rem .75rem;background:var(--sheet)}
+.note{color:var(--muted);font-size:.85rem}
+.paid{color:var(--good);font-weight:700}.declined,.cancelled,.expired{color:var(--danger);font-weight:700}.pending{color:var(--warn);font-weight:700}
+.qr{width:min(22rem,100%);height:auto;display:block;margin:0 auto 1rem}
+.url{word-break:break-all;font-size:.8rem}
+code{font-family:Consolas,monospace}
+@media(max-width:1000px){.row,.thirds{grid-template-columns:1fr}}
+@media(max-width:760px){body{display:block}.side .inner{position:static;padding:.75rem 0}.side nav{display:flex;overflow-x:auto}.side nav a{flex-direction:column;gap:.2rem;font-size:.8rem;padding:.5rem .9rem;border-left:0;border-bottom:4px solid transparent}.side nav a[aria-current]{border-bottom-color:var(--highlight)}.cards,.register{grid-template-columns:1fr}main{padding:1rem}}
+"#
+}
+
+pub fn layout(route: str, title: str, mode: str, refresh: bool, body: str) -> str {
+    let s: str = "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    if refresh { s.push("<meta http-equiv=\"refresh\" content=\"3\">") }
+    s.push("<title>$title - POS en Blood</title><style>")
+    s.push(stylesheet())
+    s.push("</style><link rel=\"stylesheet\" href=\"/theme.css\"></head><body><aside class=\"side\"><div class=\"inner\"><span class=\"brand\">Caja en Blood</span><form class=\"search\" method=\"get\" action=\"/catalog\"><button type=\"submit\" aria-label=\"Buscar\">")
+    s.push(icon("search"))
+    s.push("</button><input type=\"search\" name=\"q\" placeholder=\"Buscar producto\" aria-label=\"Buscar producto\"></form><nav aria-label=\"Secciones\">")
+    let targets: [str; 6] = ["/dashboard", "/", "/sales", "/catalog", "/detector", "/appearance"]
+    let labels: [str; 6] = ["Panel", "Caja", "Ventas", "Catálogo", "Detector", "Apariencia"]
+    let icons: [str; 6] = ["home", "register", "sales", "catalog", "detector", "appearance"]
+    for i in 0..6u64 {
+        let here: str = if targets[i] == route { " aria-current=\"page\"" } else { "" }
+        s.push("<a href=\"${targets[i]}\"$here>${icon(icons[i])}<span>${labels[i]}</span></a>")
+    }
+    s.push("</nav></div></aside><div><div class=\"top\"><form class=\"modes\" method=\"post\" action=\"/appearance/mode\" aria-label=\"Modo de color\"><input type=\"hidden\" name=\"back\" value=\"$route\"><button id=\"mode-light\" name=\"mode\" value=\"light\">Claro</button><button id=\"mode-dark\" name=\"mode\" value=\"dark\">Oscuro</button><button id=\"mode-auto\" name=\"mode\" value=\"auto\">Auto</button></form><div>Pagos: $mode<small>Caja 1 · solo modo de prueba</small></div></div><div class=\"band\">Punto de venta de práctica escrito en Blood</div><main>")
+    s.push(body)
+    s.push("</main></div></body></html>")
+    s
+}
+
+pub fn error_box(message: str) -> str {
+    if message.is_empty() { return "" }
+    "<p class=\"error\" role=\"alert\">${escape_html(message)}</p>"
+}
+
+pub fn status_name(status: str) -> str {
+    let name: str = match status {
+        "paid" => "pagada"
+        "declined" => "rechazada"
+        "pending" => "pendiente"
+        "expired" => "expirada"
+        "cancelled" => "cancelada"
+        _ => "desconocido"
+    }
+    name
+}
+
+pub fn method_name(method: str) -> str {
+    let name: str = if method == "qr" { "QR" } else { "Tarjeta de prueba" }
+    name
+}

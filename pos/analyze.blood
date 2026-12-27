@@ -1,0 +1,135 @@
+namespace pos.web
+
+// Fuentes del detector: capturas del rastreador y una dirección indicada.
+
+const CAPTURES: str = "/captures"
+
+@derive(std.Json)
+struct SavedPage { pub url: str, pub status: u16, pub body: str }
+
+@derive(std.Json)
+struct SavedSummary { pub start: str }
+
+// Deja un hallazgo por pasarela; la integración gana a la mención.
+pub fn merge(mut all: Vec<pos.Finding>, found: Vec<pos.Finding>) {
+    for f in found {
+        let placed = false
+        for i in 0..all.len() {
+            if all[i].gateway != f.gateway { continue }
+            placed = true
+            if all[i].kind == "mención" && f.kind == "integración" { all[i] = f.clone() }
+        }
+        if !placed { all.push(f.clone()) }
+    }
+}
+
+fn is_folder_name(t: str) -> bool {
+    if t.is_empty() || t.len() > 40 { return false }
+    for k in 0..t.len() {
+        let b = t.byte(k)
+        if !((b >= 48 && b <= 57) || b == 45 || b == 84 || b == 90) { return false }
+    }
+    true
+}
+
+pub fn capture_folders() -> Vec<CaptureFolder> needs { std.sys.Fs } {
+    let ids: Vec<str> = []
+    try {
+        for e in std.sys.Fs.list(CAPTURES)? {
+            if is_folder_name(e.name) { ids.push(e.name.clone()) }
+        }
+    } catch {
+        _ => ids.clear()
+    }
+    ids.sort()
+    ids.reverse()
+    let out: Vec<CaptureFolder> = []
+    for i in 0..std.num.min(ids.len(), 15u64) {
+        let id = ids[i].clone()
+        let start: str = ""
+        try {
+            let text = std.sys.Fs.read_text("$CAPTURES/$id/summary.json")?
+            start.push(std.json.decode<SavedSummary>(text)?.start)
+        } catch {
+            _ => start.push("(sin resumen)")
+        }
+        out.push(CaptureFolder { id, start })
+    }
+    out
+}
+
+// Analiza las primeras 12 peticiones de una captura.
+pub fn analyze_capture(folder: str) -> str needs { std.sys.Fs } {
+    let findings: Vec<pos.Finding> = []
+    let pages: Vec<str> = []
+    let notes: Vec<str> = []
+    if !is_folder_name(folder) {
+        notes.push("Esa captura no existe.")
+        return report(findings, pages, notes)
+    }
+    for n in 1u64..=12u64 {
+        let name: str = "$n"
+        while name.len() < 3 { name = "0$name" }
+        try {
+            let text = std.sys.Fs.read_text("$CAPTURES/$folder/$name.json")?
+            let page = std.json.decode<SavedPage>(text)?
+            if page.status == 200 && !page.url.ends_with("/robots.txt") {
+                merge(mut findings, pos.detect_gateways(page.body, page.url))
+                pages.push(page.url.clone())
+            }
+        } catch {
+            _ => ()
+        }
+    }
+    if pages.len() == 0 { notes.push("La captura no tiene páginas con respuesta correcta.") }
+    report(findings, pages, notes)
+}
+
+fn fetch(url: str) -> (u16, str) needs { http.Client } fails { pos.PayError } {
+    try {
+        let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 15_000 })
+        let resp = http.Client.execute(req)?
+        let code = resp.status
+        let body = resp.text()?
+        (code, body)
+    } catch {
+        _ => fail pos.PayError { cause: "no se pudo descargar" }
+    }
+}
+
+// Descarga una sola página, si robots.txt lo permite, y la analiza.
+pub fn analyze_url(url: str) -> str needs { http.Client } {
+    let findings: Vec<pos.Finding> = []
+    let pages: Vec<str> = []
+    let notes: Vec<str> = []
+    let origin = pos.origin(url)
+    if origin.is_empty() || !url.starts_with("https://") {
+        notes.push("La dirección debe empezar por https://")
+        return report(findings, pages, notes)
+    }
+    let disallowed: Vec<str> = []
+    try {
+        let (code, body) = fetch("$origin/robots.txt")?
+        if code == 200 { disallowed = pos.parse_robots(body) }
+    } catch {
+        _ => disallowed.clear()
+    }
+    if !pos.is_allowed(disallowed, pos.path(url)) {
+        notes.push("robots.txt no permite esa dirección.")
+        return report(findings, pages, notes)
+    }
+    try {
+        let (code, body) = fetch(url)?
+        if pos.detect_block(code, body) is .Some(reason) {
+            notes.push("El sitio bloqueó la petición: $reason. No se reintenta.")
+        } else if code != 200 {
+            notes.push("El servidor respondió $code.")
+        } else {
+            merge(mut findings, pos.detect_gateways(body, url))
+            pages.push(url.clone())
+        }
+    } catch {
+        pos.PayError { cause } => notes.push(cause)
+    }
+    report(findings, pages, notes)
+}

@@ -1,0 +1,6 @@
+namespace exercises.e4
+
+// Ejercicio 4: devuelve las URLs sin repetidos, en el orden en que aparecen.
+pub fn unique(urls: Vec<str>) -> Vec<str> {
+    [] // TODO
+}

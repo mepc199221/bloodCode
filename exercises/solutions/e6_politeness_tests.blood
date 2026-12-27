@@ -1,0 +1,8 @@
+namespace exercises.e6
+
+test "honors disallowed paths" {
+    let blocked: Vec<str> = []
+    blocked.push("/private/")
+    assert !is_allowed(blocked, "/private/x.html")
+    assert is_allowed(blocked, "/publico.html")
+}

@@ -1,0 +1,141 @@
+namespace crawler
+
+pub struct Page {
+    pub status: u16
+    pub body: str
+    pub content_type: str = ""
+    pub bytes: u64 = 0
+    pub headers: Vec<Header> = []
+}
+
+@derive(Show)
+pub struct FetchError { pub cause: str }
+
+// Cómo se obtiene una página. En producción se usa HTTP; en las pruebas, memoria.
+pub service Fetcher {
+    fn fetch(url: str) -> Page fails { FetchError }
+}
+
+pub layer HttpFetcher: Fetcher needs { http.Client } {
+    fn fetch(url: str) -> Page fails { FetchError } {
+        try {
+            let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 10_000 })
+            let resp = http.Client.execute(req)?
+            let headers: Vec<Header> = []
+            for h in resp.headers.entries() {
+                let value: str = ""
+                if std.text.eq_ignore_ascii_case(h.name, "set-cookie") {
+                    value.push("(oculto)")
+                } else {
+                    value.push(std.text.from_utf8_lossy(h.value.view_of()))
+                }
+                headers.push(Header { name: h.name.clone(), value })
+            }
+            let content_type: str = ""
+            if resp.header("content-type") is .Some(t) { content_type.push(t) }
+            Page { status: resp.status, bytes: resp.body.len(), body: resp.text()?, content_type, headers }
+        } catch {
+            _ => fail FetchError { cause: "no se pudo descargar" }
+        }
+    }
+}
+
+pub struct Options {
+    pub start: str
+    pub max_pages: u64 = 10
+    pub delay_ms: u64 = 500
+    pub selectors: Selectors = Selectors {}
+}
+
+pub struct CrawlResult {
+    pub records: Vec<Record>
+    pub visited: Vec<str>
+    pub warnings: Vec<str>
+    pub captures: Vec<Capture> = []
+    pub total_us: u64 = 0
+    pub pauses_us: u64 = 0
+}
+
+// Pide una URL, mide cuánto tarda y guarda la captura, también cuando falla.
+fn measure(url: str, started_at: u64, mut captures: Vec<Capture>) -> Page needs { Fetcher, std.sys.Clock } fails { FetchError } {
+    let number = captures.len() + 1
+    let before = std.sys.Clock.now()
+    let attempt = try Fetcher.fetch(url)
+    let us = (std.sys.Clock.now() - before) / 1000
+    let start_us = (before - started_at) / 1000
+    match attempt {
+        .Ok(p) => {
+            captures.push(Capture { number, url: url.clone(), status: p.status, content_type: p.content_type.clone(), microseconds: us, bytes: p.bytes, headers: p.headers.clone(), error: "", body: p.body.clone(), start_us })
+            p
+        }
+        .Err(e) => {
+            captures.push(Capture { number, url: url.clone(), status: 0, content_type: "", microseconds: us, bytes: 0, headers: [], error: e.cause.clone(), body: "", start_us })
+            fail e
+        }
+    }
+}
+
+fn disallowed_for(site_origin: str, started_at: u64, mut captures: Vec<Capture>) -> Vec<str> needs { Fetcher, std.sys.Clock } {
+    try {
+        let r = measure("$site_origin/robots.txt", started_at, mut captures)?
+        if r.status == 200 { parse_robots(r.body) } else { [] }
+    } catch {
+        _ => []
+    }
+}
+
+// Recorre el sitio en anchura: una sola vez cada URL, sin salir del origen inicial.
+pub fn crawl(options: Options) -> CrawlResult needs { Fetcher, std.sys.Clock } {
+    let res = CrawlResult { records: [], visited: [], warnings: [] }
+    let site = origin(options.start)
+    if site.is_empty() {
+        res.warnings.push("La URL debe empezar por http:// o https://")
+        return res
+    }
+    let started_at = std.sys.Clock.now()
+    let disallowed = disallowed_for(site, started_at, mut res.captures)
+    let queue: Vec<str> = []
+    let seen_urls = Set.new<str>()
+    queue.push(options.start.clone())
+    let _ = seen_urls.insert(options.start.clone())
+    let next_index: u64 = 0
+    let requested: u64 = 0
+    while next_index < queue.len() && requested < options.max_pages {
+        let url = queue[next_index].clone()
+        next_index = next_index + 1
+        if !is_allowed(disallowed, path(url)) {
+            res.warnings.push("$url: prohibida por robots.txt")
+            continue
+        }
+        let before_pause = std.sys.Clock.now()
+        std.time.sleep(std.time.millis(options.delay_ms.to_i64()))
+        res.pauses_us = res.pauses_us + (std.sys.Clock.now() - before_pause) / 1000
+        requested = requested + 1
+        try {
+            let page = measure(url, started_at, mut res.captures)?
+            if detect_block(page.status, page.body) is .Some(reason) {
+                res.warnings.push("$url: $reason. El rastreo se detiene; no se intenta saltar la protección.")
+                break
+            }
+            if page.status != 200 {
+                res.warnings.push("$url: el servidor respondió ${page.status}")
+            } else {
+                res.visited.push(url.clone())
+                let nodes = parse_html(page.body)
+                let ex = extract(nodes, options.selectors, url)
+                for r in move ex.records { res.records.push(move r) }
+                for a in move ex.invalid { res.warnings.push(move a) }
+                for target in links(nodes, url) {
+                    if origin(target) == site && seen_urls.insert(target.clone()) {
+                        queue.push(target.clone())
+                    }
+                }
+            }
+        } catch {
+            FetchError { cause } => res.warnings.push("$url: $cause")
+        }
+    }
+    res.total_us = (std.sys.Clock.now() - started_at) / 1000
+    if next_index < queue.len() { res.warnings.push("Se alcanzó el máximo de páginas; quedaron enlaces sin visitar") }
+    res
+}

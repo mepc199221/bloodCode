@@ -1,0 +1,9 @@
+namespace exercises.e5
+
+test "does not duplicate and updates" {
+    let results_table = Map.new<str, i64>()
+    save(mut results_table, "A", 100)
+    save(mut results_table, "A", 200)
+    assert results_table.len() == 1
+    assert (results_table.lookup("A") ?? 0) == 200
+}

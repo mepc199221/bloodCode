@@ -1,0 +1,147 @@
+namespace pos.web
+
+pub fn register_page(lines: Vec<pos.Line>, cart: i64, waiting: Option<i64>, mode: str, message: str) -> str {
+    let s: str = "<h1>Caja</h1>"
+    s.push(error_box(message))
+    s.push("<div class=\"register\"><section class=\"panel\"><h2>Escanear</h2><form class=\"scan\" method=\"post\" action=\"/scan\"><label for=\"code\">Código de barras</label><input id=\"code\" name=\"code\" inputmode=\"numeric\" autocomplete=\"off\" autofocus required><div class=\"buttons\"><button type=\"submit\">Agregar</button></div></form><p class=\"note\">Un lector USB escribe el código y pulsa Enter. Sin lector, copia un código del <a href=\"/catalog\">catálogo</a>.</p></section>")
+    s.push("<section class=\"panel\" id=\"cart\"><h2>Carrito</h2>")
+    if lines.len() == 0 {
+        s.push("<p>Vacío. Escanea el primer producto.</p></section></div>")
+        return layout("/", "Caja", mode, false, s)
+    }
+    s.push("<table><tbody>")
+    for l in lines {
+        s.push("<tr><td>${escape_html(l.name)}<br><span class=\"note\">${l.quantity} × ${pos.pesos(l.price.to_u64())}</span></td><td class=\"num\">${pos.pesos((l.price * l.quantity).to_u64())}</td><td class=\"num\"><form method=\"post\" action=\"/cart/remove\"><input type=\"hidden\" name=\"code\" value=\"${l.code}\"><button class=\"plain small\" type=\"submit\">Quitar</button></form></td></tr>")
+    }
+    s.push("</tbody></table><p class=\"total\">${pos.pesos(pos.total_of(lines))}</p>")
+    if waiting is .Some(id) {
+        s.push("<p>Hay un <a href=\"/sales/$id\">cobro pendiente</a> para este carrito.</p>")
+    } else {
+        s.push("<form method=\"post\" action=\"/pay\"><input type=\"hidden\" name=\"cart\" value=\"$cart\"><div class=\"buttons\"><button name=\"method\" value=\"qr\" type=\"submit\">Cobrar con QR</button><button name=\"method\" value=\"approved\" type=\"submit\" class=\"plain\">Tarjeta aprobada</button><button name=\"method\" value=\"declined\" type=\"submit\" class=\"plain\">Tarjeta rechazada</button>")
+        if mode == "Simulador" { s.push("<button name=\"method\" value=\"unreachable\" type=\"submit\" class=\"plain\">Sin respuesta</button>") }
+        s.push("</div></form><p class=\"note\">Las tarjetas son de prueba: aquí nunca se escriben datos de tarjetas.</p>")
+    }
+    s.push("</section></div>")
+    layout("/", "Caja", mode, false, s)
+}
+
+pub fn sale_page(sale: pos.Sale, lines: Vec<pos.Line>, mode: str, message: str) -> str {
+    let waiting = sale.status == "pending"
+    let s: str = "<h1>Venta ${sale.id}: <span class=\"${sale.status}\" id=\"status\">${status_name(sale.status)}</span></h1>"
+    s.push(error_box(message))
+    s.push("<div class=\"register\"><section class=\"panel\"><h2>Comprobante</h2><table><tbody>")
+    for l in lines {
+        s.push("<tr><td>${l.quantity} × ${escape_html(l.name)}</td><td class=\"num\">${pos.pesos((l.price * l.quantity).to_u64())}</td></tr>")
+    }
+    s.push("</tbody></table><p class=\"total\">${pos.pesos(sale.total.to_u64())}</p><p class=\"note\">${method_name(sale.method)} · ${sale.created} · el proveedor tardó ${sale.millis} ms<br><code class=\"url\">${escape_html(sale.provider_id)}</code></p>")
+    if !sale.detail.is_empty() { s.push(error_box(sale.detail)) }
+    s.push("</section><section class=\"panel\">")
+    if waiting {
+        s.push("<h2>Paga con tu teléfono</h2>")
+        s.push(pos.qr_svg(sale.url))
+        s.push("<p class=\"url\"><a id=\"pay-link\" href=\"${escape_html(sale.url)}\" target=\"_blank\" rel=\"noreferrer\">${escape_html(sale.url)}</a></p><p class=\"note\">Esta pantalla se actualiza sola.</p>")
+        if mode == "Simulador" { s.push("<p class=\"note\">Con el simulador, la dirección solo abre en este equipo.</p>") }
+        s.push("<form method=\"post\" action=\"/sales/${sale.id}/cancel\"><button class=\"plain\" type=\"submit\">Cancelar cobro</button></form>")
+    } else {
+        s.push("<h2>Siguiente</h2><p><a href=\"/\">Volver a la caja</a></p>")
+    }
+    s.push("</section></div>")
+    layout("/sales", "Venta", mode, waiting, s)
+}
+
+pub fn sales_page(sales: Vec<pos.Sale>, mode: str) -> str {
+    let s: str = "<h1>Ventas</h1>"
+    if sales.len() == 0 {
+        s.push("<p>Todavía no hay ventas.</p>")
+    } else {
+        s.push("<div class=\"panel\"><table><thead><tr><th>Venta</th><th>Fecha (UTC)</th><th>Medio</th><th>Estado</th><th class=\"num\">Total</th><th class=\"num\">Tiempo</th><th>Proveedor</th></tr></thead><tbody>")
+        for v in sales {
+            s.push("<tr><td><a href=\"/sales/${v.id}\">${v.id}</a></td><td>${v.created}</td><td>${method_name(v.method)}</td><td class=\"${v.status}\">${status_name(v.status)}</td><td class=\"num\">${pos.pesos(v.total.to_u64())}</td><td class=\"num\">${v.millis} ms</td><td class=\"url\">${escape_html(v.provider_id)}</td></tr>")
+        }
+        s.push("</tbody></table></div>")
+    }
+    layout("/sales", "Ventas", mode, false, s)
+}
+
+// ¿El producto coincide con lo buscado? Una búsqueda vacía coincide con todo.
+pub fn matches(name: str, code: str, query: str) -> bool {
+    query.is_empty() || std.text.lower(name).contains(std.text.lower(query)) || code.contains(query)
+}
+
+pub fn catalog_page(products: Vec<pos.Product>, mode: str, message: str, query: str) -> str {
+    let s: str = "<h1>Catálogo</h1>"
+    if !message.is_empty() { s.push("<p class=\"panel\" role=\"status\">${escape_html(message)}</p>") }
+    s.push("<form class=\"panel\" method=\"post\" action=\"/catalog/import\">Importar lo que obtuvo el rastreador: <select name=\"store\" aria-label=\"Tienda\"><option value=\"easy\">Easy</option><option value=\"sodimac\">Sodimac</option></select> <button type=\"submit\">Importar</button></form>")
+    if !query.is_empty() { s.push("<p>Resultados para <strong>${escape_html(query)}</strong>. <a href=\"/catalog\">Ver todo</a></p>") }
+    let rows: str = ""
+    for p in products {
+        if !matches(p.name, p.code, query) { continue }
+        rows.push("<tr><td><code>${p.code}</code></td><td>${escape_html(p.name)}</td><td class=\"num\">${pos.pesos(p.price.to_u64())}</td><td class=\"num\"><form method=\"post\" action=\"/scan\"><input type=\"hidden\" name=\"code\" value=\"${p.code}\"><button class=\"plain small\" type=\"submit\">Al carrito</button></form></td></tr>")
+    }
+    if rows.is_empty() {
+        s.push("<p class=\"panel\">No hay productos que coincidan.</p>")
+    } else {
+        s.push("<div class=\"panel\"><table><thead><tr><th>Código</th><th>Producto</th><th class=\"num\">Precio</th><th></th></tr></thead><tbody>")
+        s.push(rows)
+        s.push("</tbody></table></div>")
+    }
+    layout("/catalog", "Catálogo", mode, false, s)
+}
+
+pub struct CaptureFolder { pub id: str, pub start: str }
+
+pub fn detector_page(folders: Vec<CaptureFolder>, mode: str, result: str) -> str {
+    let s: str = "<h1>Detector de pasarelas</h1><p>Busca Webpay, Mercado Pago, PayPal, Stripe y Khipu. No entra al carrito ni al pago, que es donde muchas tiendas cargan su pasarela.</p>"
+    s.push("<div class=\"register\"><section class=\"panel\"><h2>Una captura guardada</h2>")
+    if folders.len() == 0 {
+        s.push("<p>No hay capturas del rastreador.</p>")
+    } else {
+        s.push("<form method=\"post\" action=\"/detector/capture\"><select name=\"folder\" aria-label=\"Captura\">")
+        for f in folders { s.push("<option value=\"${f.id}\">${escape_html(f.start)} — ${f.id}</option>") }
+        s.push("</select><div class=\"buttons\"><button type=\"submit\">Analizar captura</button></div></form>")
+    }
+    s.push("</section><section class=\"panel\"><h2>Una dirección</h2><form method=\"post\" action=\"/detector/url\"><label for=\"url\">Dirección https</label><br><input id=\"url\" name=\"url\" type=\"url\" required size=\"40\"><div class=\"buttons\"><button type=\"submit\">Analizar dirección</button></div></form><p class=\"note\">Respeta robots.txt y se detiene ante un bloqueo.</p></section></div>")
+    s.push(result)
+    layout("/detector", "Detector", mode, false, s)
+}
+
+pub fn report(findings: Vec<pos.Finding>, pages: Vec<str>, notes: Vec<str>) -> str {
+    let s: str = "<section id=\"report\" class=\"panel\"><h2>Resultado</h2>"
+    for n in notes { s.push(error_box(n)) }
+    if findings.len() == 0 {
+        s.push("<p>No se detectó ninguna pasarela en las páginas analizadas. Eso no significa que el sitio no use una.</p>")
+    } else {
+        s.push("<table><thead><tr><th>Pasarela</th><th>Tipo</th><th>Evidencia</th><th>Página</th></tr></thead><tbody>")
+        for f in findings {
+            s.push("<tr><td>${f.gateway}</td><td>${f.kind}</td><td class=\"url\">${escape_html(f.evidence)}</td><td class=\"url\">${escape_html(f.page)}</td></tr>")
+        }
+        s.push("</tbody></table>")
+    }
+    s.push("<p class=\"note\">Páginas analizadas: ${pages.len()}</p><ul>")
+    for p in pages { s.push("<li class=\"url\">${escape_html(p)}</li>") }
+    s.push("</ul></section>")
+    s
+}
+
+fn picker(name: str, label: str, value: str) -> str {
+    "<label><input type=\"color\" name=\"$name\" value=\"${escape_html(value)}\">$label</label>"
+}
+
+pub fn appearance_page(current: pos.Theme, mode: str, message: str) -> str {
+    let s: str = "<h1>Apariencia</h1><p>Elige una paleta o tus propios colores. Se guardan en este navegador. El modo claro u oscuro se cambia arriba, en cualquier pantalla.</p>"
+    s.push(error_box(message))
+    s.push("<section class=\"panel\"><h2>Paletas</h2><form class=\"swatches\" method=\"post\" action=\"/appearance/palette\">")
+    for name in pos.palette_names() {
+        let p = pos.palette(name)
+        let chosen: str = if p.side == current.side && p.accent == current.accent && p.side_text == current.side_text && p.text_light == current.text_light && p.text_dark == current.text_dark { "true" } else { "false" }
+        s.push("<button name=\"palette\" value=\"$name\" aria-pressed=\"$chosen\"><svg viewBox=\"0 0 100 30\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><rect width=\"34\" height=\"30\" fill=\"${p.side}\"/><rect x=\"34\" width=\"33\" height=\"30\" fill=\"${p.accent}\"/><rect x=\"67\" width=\"33\" height=\"30\" fill=\"${p.highlight}\"/></svg>$name</button>")
+    }
+    s.push("</form></section><section class=\"panel\"><h2>Tus colores</h2><form method=\"post\" action=\"/appearance/colors\"><div class=\"pickers\">")
+    s.push(picker("side", "Menú lateral", current.side))
+    s.push(picker("side_text", "Texto del menú", current.side_text))
+    s.push(picker("accent", "Acento", current.accent))
+    s.push(picker("text_light", "Texto (modo claro)", current.text_light))
+    s.push(picker("text_dark", "Texto (modo oscuro)", current.text_dark))
+    s.push("</div><div class=\"buttons\"><button type=\"submit\">Guardar colores</button></div></form><p class=\"note\">Si un texto no se lee bien sobre su fondo, no se guarda.</p></section><form method=\"post\" action=\"/appearance/reset\"><button class=\"plain\" type=\"submit\">Restablecer todo</button></form>")
+    layout("/appearance", "Apariencia", mode, false, s)
+}

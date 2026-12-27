@@ -1,0 +1,7 @@
+namespace exercises.e5
+
+// Ejercicio 5: guarda título -> precio. Si el título ya existe, gana el último precio.
+// Es la misma idea que `UNIQUE ... ON CONFLICT DO UPDATE` en SQLite.
+pub fn save(mut results_table: Map<str, i64>, title: str, cents: i64) {
+    // TODO
+}

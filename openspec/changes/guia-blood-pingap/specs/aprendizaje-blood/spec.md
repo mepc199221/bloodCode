@@ -5,7 +5,7 @@ Enseña la sintaxis de Blood a un equipo técnico mediante lecciones cortas, eje
 ## ADDED Requirements
 
 ### Requirement: Lecciones progresivas
-Cada lección MUST incluir objetivo, explicación en español, ejemplo ejecutable, salida esperada y un ejercicio. El recorrido MUST cubrir al menos funciones, tipos, control de flujo, manejo de errores, efectos, pruebas y conexión con JavaScript.
+Cada lección MUST incluir objetivo, explicación en español, ejemplo ejecutable, salida esperada y un ejercicio. El recorrido MUST cubrir al menos funciones, tipos, control de flujo, manejo de errores, efectos, pruebas y servidor web.
 
 #### Scenario: Ejemplo ejecutable
 - **WHEN** el lector ejecuta el ejemplo de una lección con la versión indicada

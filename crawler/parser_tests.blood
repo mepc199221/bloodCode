@@ -1,0 +1,58 @@
+namespace crawler
+
+test "extracts tag, class and text" {
+    let nodes = parse_html("<ul><li class=\"book nuevo\">Hola</li></ul>")
+    assert nodes.len() == 3
+    assert nodes[2].tag == "li"
+    assert nodes[2].text == "Hola"
+    assert has_class(nodes[2], "book")
+    assert !has_class(nodes[2], "lib")
+}
+
+test "survives incomplete HTML" {
+    let nodes = parse_html("<div><p class=\"a\">sin cerrar</div> resto </span><b")
+    assert nodes.len() == 3
+    assert nodes[2].text == "sin cerrar"
+}
+
+test "ignores comments and doctype" {
+    let nodes = parse_html("<!doctype html><!-- <a href=\"x\">no</a> --><p>si</p>")
+    assert nodes.len() == 2
+}
+
+test "resolves relative links" {
+    let base = "http://a.test/dir/pagina.html?q=1/2"
+    assert resolve(base, "otra.html") == "http://a.test/dir/otra.html"
+    assert resolve(base, "/raiz.html") == "http://a.test/raiz.html"
+    assert resolve(base, "../arriba.html#seccion") == "http://a.test/arriba.html"
+    assert resolve(base, "https://b.test/x") == "https://b.test/x"
+    assert resolve(base, "mailto:a@b.test") == ""
+    assert resolve(base, "#solo") == ""
+}
+
+test "reads robots.txt rules for every agent" {
+    let rules = parse_robots("User-agent: otro\nDisallow: /\n\nUser-agent: *\nDisallow: /private/ # nota\n")
+    assert rules.len() == 1
+    assert !is_allowed(rules, "/private/x.html")
+    assert is_allowed(rules, "/publico.html")
+}
+
+test "converts prices to cents" {
+    assert cents("12.50") == 1250
+    assert cents("9.9") == 990
+    assert cents("7") == 700
+    assert cents("") == -1
+    assert cents("gratis") == -1
+    assert cents("1.234") == -1
+    assert cents("99999999999999999999") == -1
+}
+
+test "keeps every price with two decimals" (seed: u64) {
+    let euros = seed * 97
+    assert cents("$euros.05") == euros.to_i64() * 100 + 5
+}
+
+test "CSV escapes quotes and formulas" {
+    assert csv_cell("a \"b\"") == "\"a \"\"b\"\"\""
+    assert csv_cell("=1+1") == "\"'=1+1\""
+}

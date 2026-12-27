@@ -1,0 +1,44 @@
+namespace crawler.web
+
+// Tutorial: usar el entorno para construir un módulo nuevo.
+
+fn step(number: u64, title: str, explanation: str, code: str, expected: str) -> str {
+    let s: str = "<li id=\"step$number\"><h2>$title</h2><p>$explanation</p>"
+    if !code.is_empty() { s.push("<pre>${escape_html(code)}</pre>") }
+    s.push("<p class=\"check\">$expected</p></li>")
+    s
+}
+
+pub fn tutorial() -> str {
+    let s: str = "<h1>Construye tu primer módulo en Blood</h1><p class=\"lead\">Vas a añadir al rastreador un módulo que calcula el precio medio. Son siete pasos; cada uno termina con algo que puedes comprobar. Los comandos se escriben en PowerShell, en la carpeta del proyecto.</p><div class=\"manual\"><nav class=\"toc\" aria-label=\"Pasos\"><ol>"
+    let n: u64 = 1
+    for t in ["Arrancar", "Rastrear", "Leer una captura", "Crear el módulo", "Probarlo por escrito", "Ejecutar la prueba", "Mostrarlo"] {
+        s.push("<li><a href=\"#step$n\">$t</a></li>")
+        n = n + 1
+    }
+    s.push("</ol></nav><div><ol class=\"steps\">")
+    s.push(step(1, "Arranca el entorno", "Un <em>pod</em> de Podman reúne a Pingap, que sirve las páginas, y al programa en Blood. El script crea ambos.", "powershell -ExecutionPolicy Bypass -File deploy/start.ps1", "Deberías ver: <code>Listo: http://127.0.0.1:8081</code>."))
+    s.push(step(2, "Haz un rastreo de referencia", "Abre el <a href=\"/\">Laboratorio</a> y pulsa Rastrear sin cambiar nada. Mira cuánto es pausa y cuánto es espera del sitio.", "", "Deberías ver 5 registros y la lista de peticiones con sus tiempos."))
+    s.push(step(3, "Lee una captura", "Abre una petición y sigue el enlace a su archivo JSON. Ahí están el estado, las cabeceras, el tiempo en microsegundos y el cuerpo completo. Todas quedan en <a href=\"/captures\">Capturas</a>.", "crawler/captures/<fecha>/002.json", "Encuentra en el campo <code>body</code> el título de un libro."))
+    s.push(step(4, "Crea el módulo", "Crea el archivo <code>crawler/statistics.blood</code>. Recibe los registros y devuelve el precio medio en céntimos; con la lista vacía devuelve 0 para no dividir entre cero.", r#"namespace crawler
+
+pub fn average_price(records: Vec<Record>) -> i64 {
+    if records.len() == 0 { return 0 }
+    let sum: i64 = 0
+    for r in records { sum = sum + r.cents }
+    sum / records.len().to_i64()
+}"#, "<code>pub</code> permite usar la función desde otros archivos."))
+    s.push(step(5, "Escribe su prueba", "Crea <code>crawler/statistics_tests.blood</code>. La prueba cubre el caso vacío y uno normal.", r#"namespace crawler
+
+test "average price" {
+    let books: Vec<Record> = []
+    assert average_price(books) == 0
+    books.push(Record { title: "A", author: "x", price: "1.00", cents: 100, url: "u" })
+    books.push(Record { title: "B", author: "x", price: "3.00", cents: 300, url: "u" })
+    assert average_price(books) == 200
+}"#, "Aún no lo ejecutes: primero el siguiente paso."))
+    s.push(step(6, "Ejecuta la prueba", "Blood compila y ejecuta solo las pruebas cuyo nombre contiene el texto indicado.", r#"podman run --rm -v blood-cache:/root/.cache -v "${PWD}/crawler:/work" blood:0.0.23 sh -c "blood pkg fetch && blood test -k 'average price'""#, "Deberías ver <code>passed=1 failed=0</code>."))
+    s.push(step(7, "Muéstralo en la pantalla", "En <code>crawler/web.blood</code>, dentro de <code>results_table</code>, añade esta línea antes de la línea que abre la tabla (<code>&lt;div class=&quot;table-wrap&quot;&gt;</code>). Después repite el paso 1 para recompilar.", r#"s.push("<p>Precio medio: ${crawler.average_price(res.records)} céntimos</p>")"#, "Al rastrear de nuevo verás <code>Precio medio: 1563 céntimos</code>."))
+    s.push("</ol><h2>Si algo falla</h2><p><code>podman logs web</code> muestra los errores de compilación con archivo y línea. <code>podman logs site</code> muestra cada petición que llegó a Pingap.</p></div></div>")
+    layout("/tutorial", "Tutorial - Rastreador en Blood", s)
+}
