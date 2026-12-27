@@ -1,0 +1,6 @@
+tests/reports/
+tests/e2e/node_modules/
+.playwright-mcp/
+
+# Reporte local: capturas de pantalla de sitios de terceros, no se publica.
+validation/

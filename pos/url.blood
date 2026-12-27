@@ -1,0 +1,57 @@
+namespace pos
+
+// Parte "esquema://host:puerto" de una URL absoluta.
+pub fn origin(url: str) -> str {
+    let p = url.find("://") ?? url.len()
+    if p >= url.len() { return "" }
+    let f = url.find_from("/", p + 3) ?? url.len()
+    url[0..f].clone()
+}
+
+// Ruta de una URL absoluta; siempre empieza por "/".
+pub fn path(url: str) -> str {
+    let o = origin(url)
+    if o.len() >= url.len() { return "/" }
+    url[o.len()..url.len()].clone()
+}
+
+// Convierte un `href` en URL absoluta. Devuelve "" si no se debe seguir.
+pub fn resolve(base: str, href: str) -> str {
+    let cut = href.find("#") ?? href.len()
+    let h = href[0..cut].trim()
+    if h.is_empty() || h.starts_with("mailto:") || h.starts_with("javascript:") || h.starts_with("//") { return "" }
+    if h.starts_with("http://") || h.starts_with("https://") { return h.clone() }
+    let target: str = ""
+    if h.starts_with("/") {
+        target.push(h)
+    } else {
+        // Carpeta de la página actual: todo hasta la última "/".
+        let current = path(base)
+        let query = current.find("?") ?? current.len()
+        let last_slash: u64 = 0
+        let k: u64 = 0
+        while k < query {
+            if current.byte(k) == 47 { last_slash = k }
+            k = k + 1
+        }
+        target.push(current[0..last_slash + 1])
+        target.push(h)
+    }
+    "${origin(base)}${normalize(target)}"
+}
+
+// Resuelve "." y ".." dentro de una ruta.
+fn normalize(route_path: str) -> str {
+    let parts: Vec<str> = []
+    for part in route_path.split("/") {
+        if part == "." || part == "" { continue }
+        if part == ".." {
+            if parts.len() > 0 { let _ = parts.pop() ?? "" }
+        } else {
+            parts.push(part.clone())
+        }
+    }
+    let r = "/${std.text.join(parts, "/")}"
+    if route_path.ends_with("/") && parts.len() > 0 { r.push("/") }
+    r
+}

@@ -1,0 +1,43 @@
+namespace crawler
+
+pub fn to_json(records: Vec<Record>) -> str {
+    std.json.encode<Vec<Record>>(records)
+}
+
+// Comillas dobladas; un apóstrofo evita que una hoja de cálculo ejecute fórmulas.
+pub fn csv_cell(v: str) -> str {
+    let formula = v.starts_with("=") || v.starts_with("+") || v.starts_with("-") || v.starts_with("@")
+    let prefix = if formula { "'" } else { "" }
+    "\"$prefix${v.replace("\"", "\"\"")}\""
+}
+
+pub fn to_csv(records: Vec<Record>) -> str {
+    let s: str = "title,author,price,url\n"
+    for r in records {
+        s.push("${csv_cell(r.title)},${csv_cell(r.author)},${csv_cell(r.price)},${csv_cell(r.url)}\n")
+    }
+    s
+}
+
+// Inserta sin duplicar: (url, titulo) identifica cada libro. Devuelve cuántos hay en total.
+pub fn save_sql(records: Vec<Record>) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS books(title TEXT NOT NULL, author TEXT NOT NULL, price TEXT NOT NULL, cents INTEGER NOT NULL, url TEXT NOT NULL, UNIQUE(url, title))")?
+    for r in records {
+        let title = r.title.clone()
+        let author = r.author.clone()
+        let price = r.price.clone()
+        let c = r.cents
+        let url = r.url.clone()
+        sql"INSERT INTO books(title, author, price, cents, url) VALUES($title, $author, $price, $c, $url) ON CONFLICT(url, title) DO UPDATE SET author = $author, price = $price, cents = $c".exec()?
+    }
+    sql"SELECT COUNT(*) FROM books".scalar<i64>()?
+}
+
+pub fn save(records: Vec<Record>, folder: str) needs { std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.write_text("$folder/books.json", to_json(records))?
+    std.sys.write_text("$folder/books.csv", to_csv(records))?
+    provide { sql.sqlite.Open("$folder/books.db", sql.sqlite.OpenOptions {}) } {
+        let _ = save_sql(records)?
+    }
+}

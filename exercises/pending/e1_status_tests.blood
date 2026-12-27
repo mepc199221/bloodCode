@@ -1,0 +1,10 @@
+namespace exercises.e1
+
+test "200 is accepted" {
+    assert check_status(200)? == "ok"
+}
+
+test "404 fails and keeps the code" {
+    let seen = try { let _ = check_status(404)?; 0u16 } catch { MissingPage { status } => status }
+    assert seen == 404
+}

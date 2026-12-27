@@ -1,0 +1,13 @@
+# Publica el punto de venta en http://127.0.0.1:8082
+
+[servers.pos]
+addr = "0.0.0.0:8082"
+locations = ["app"]
+access_log = "{method} {uri} {status}"
+
+[locations.app]
+path = "/"
+upstream = "blood"
+
+[upstreams.blood]
+addrs = ["127.0.0.1:3000"]

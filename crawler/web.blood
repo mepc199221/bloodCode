@@ -1,0 +1,288 @@
+namespace crawler.web
+
+// Interfaz web: un formulario que guía el rastreo. El HTML se genera en el servidor.
+
+// Escapa texto antes de meterlo en HTML. Todo dato externo pasa por aquí.
+pub fn escape_html(t: str) -> str {
+    let clean: str = ""
+    clean.push(t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"))
+    clean
+}
+
+pub struct CrawlForm {
+    pub url: str = "http://127.0.0.1:8080/index.html"
+    pub max_pages: str = "10"
+    pub delay_ms: str = "500"
+    pub item: str = "book"
+    pub title: str = "title"
+    pub author: str = "author"
+    pub price: str = "price"
+}
+
+fn is_class_name(t: str) -> bool {
+    if t.is_empty() || t.len() > 40 { return false }
+    for k in 0..t.len() {
+        let b = t.byte(k)
+        let letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        let other = (b >= 48 && b <= 57) || b == 45 || b == 95
+        if !letter && !other { return false }
+    }
+    true
+}
+
+// Devuelve los problemas del formulario; vacío significa que se puede rastrear.
+pub fn validate(f: CrawlForm) -> Vec<str> {
+    let errors: Vec<str> = []
+    let local = crawler.origin(f.url) == crawler.PRACTICE_SITE
+    if !local && !f.url.starts_with("https://") {
+        errors.push("La URL debe empezar por https:// o ser del sitio de práctica.")
+    }
+    let pages = std.num.parse_u64(f.max_pages) ?? 0
+    if pages < 1 || pages > 20 { errors.push("El máximo de páginas debe estar entre 1 y 20.") }
+    let pause = std.num.parse_u64(f.delay_ms) ?? 0
+    if pause < 200 || pause > 2000 { errors.push("La pausa debe estar entre 200 y 2000 milisegundos.") }
+    if !is_class_name(f.item) || !is_class_name(f.title) || !is_class_name(f.author) || !is_class_name(f.price) {
+        errors.push("Las clases solo admiten letras, números, guion y guion bajo.")
+    }
+    errors
+}
+
+fn form_input(name: str, tag: str, value: str, help_text: str, class_name: str) -> str {
+    "<div class=\"$class_name\"><label for=\"$name\">$tag</label><input id=\"$name\" name=\"$name\" value=\"${escape_html(value)}\" required><small>$help_text</small></div>"
+}
+
+pub fn page(f: CrawlForm, body: str) -> str {
+    let s: str = "<h1>Mira el pulso de un rastreo, petición a petición</h1><p class=\"lead\">Los valores ya sirven para el sitio de práctica. Pulsa Rastrear; después verás cuánto tardó cada petición y qué respondió. ¿Primera vez? <a href=\"/tutorial\">Sigue el tutorial</a>.</p>"
+    if body.is_empty() { s.push(idle_pulse()) }
+    s.push("<form method=\"post\" action=\"/crawl\"><div class=\"stages\"><fieldset><legend>1. Dónde empezar</legend><small>El rastreador lee <code>robots.txt</code> y solo sigue enlaces del mismo sitio.</small><div class=\"fields\">")
+    s.push(form_input("url", "URL inicial", f.url, "Puede devolver HTML o JSON. Antes de rastrear un sitio ajeno, revisa sus términos.", "ancho"))
+    s.push("</div></fieldset><fieldset><legend>2. Qué extraer</legend><small>Clases CSS. En tu navegador: clic derecho sobre el dato, Inspeccionar, atributo <code>class</code>.</small><div class=\"fields\">")
+    s.push(form_input("item", "Clase de cada elemento", f.item, "El bloque que se repite.", ""))
+    s.push(form_input("title", "Clase del título", f.title, "Dentro del bloque.", ""))
+    s.push(form_input("author", "Clase del autor", f.author, "Dentro del bloque.", ""))
+    s.push(form_input("price", "Clase del precio", f.price, "Como 12.50, sin moneda.", ""))
+    s.push("</div></fieldset><fieldset><legend>3. Con cuánta calma</legend><small>Menos páginas y más pausa cargan menos al sitio.</small><div class=\"fields\">")
+    s.push(form_input("max_pages", "Máximo de páginas", f.max_pages, "Entre 1 y 20.", "ancho"))
+    s.push(form_input("delay_ms", "Pausa entre peticiones (ms)", f.delay_ms, "Entre 200 y 2000.", "ancho"))
+    s.push("</div></fieldset></div><div class=\"actions\"><button type=\"submit\">Rastrear</button><span>Cada respuesta se guarda completa en <code>crawler/captures/</code>.</span></div></form>")
+    s.push(body)
+    layout("/", "Laboratorio - Rastreador en Blood", s)
+}
+
+pub fn error_list(errors: Vec<str>) -> str {
+    let s: str = "<div class=\"error\" role=\"alert\"><ul>"
+    for e in errors { s.push("<li>${escape_html(e)}</li>") }
+    s.push("</ul></div>")
+    s
+}
+
+const PREVIEW_SIZE: u64 = 1500
+
+fn request_row(c: crawler.Capture, id: str) -> str {
+    let class_name = if c.status >= 200 && c.status < 300 { "ok" } else { "mal" }
+    let status: str = if c.status == 0 { "error" } else { "${c.status}" }
+    let s: str = "<details class=\"request\" id=\"r${c.number}\"><summary><span class=\"num\">${c.number}</span><span class=\"$class_name\">$status</span><span>${escape_html(c.url)}</span><span class=\"num\">${ms(c.microseconds)}</span></summary><div class=\"detail\">"
+    s.push("<p>${c.bytes} bytes. ${escape_html(c.content_type)} ${escape_html(c.error)}")
+    if !id.is_empty() {
+        let file_name = crawler.capture_file_name(c.number)
+        s.push(" <a href=\"/captures/$id/$file_name\">Abrir $file_name</a>")
+    }
+    s.push("</p><h3>Cabeceras</h3><pre>")
+    for h in c.headers { s.push("${escape_html(h.name)}: ${escape_html(h.value)}\n") }
+    s.push("</pre><h3>Cuerpo</h3><pre>")
+    if c.body.len() > PREVIEW_SIZE {
+        let cut = c.body.floor_char_boundary(PREVIEW_SIZE)
+        s.push(escape_html(c.body[0..cut]))
+        s.push("\n… (completo en el archivo JSON)")
+    } else {
+        s.push(escape_html(c.body))
+    }
+    s.push("</pre></div></details>")
+    s
+}
+
+fn performance(res: crawler.CrawlResult, id: str) -> str {
+    let network: u64 = 0
+    let bytes: u64 = 0
+    for c in res.captures {
+        network = network + c.microseconds
+        bytes = bytes + c.bytes
+    }
+    let s: str = "<section><h2>Rendimiento</h2><p class=\"headline\">${res.captures.len()} peticiones en ${ms(res.total_us)}: ${ms(network)} esperando al sitio y ${ms(res.pauses_us)} en pausas de cortesía.</p>"
+    s.push(pulse(res.captures, res.total_us))
+    s.push("<p>La línea plana es pausa; cada latido es una petición, más alto cuanto más tardó. Se descargaron $bytes bytes. Pulsa un número para ir a su detalle.</p>")
+    for c in res.captures { s.push(request_row(c, id)) }
+    s.push("</section>")
+    s
+}
+
+pub fn results_table(res: crawler.CrawlResult, id: str) -> str {
+    let s: str = performance(res, id)
+    s.push("<section id=\"results\"><h2>Datos extraídos</h2><p>${res.records.len()} registros de ${res.visited.len()} páginas. Descargar en <a href=\"/data.json\">JSON</a> o en <a href=\"/data.csv\">CSV</a>.</p>")
+    if !id.is_empty() { s.push("<p>Captura completa en <code>crawler/captures/$id/</code></p>") }
+    s.push("<div class=\"table-wrap\"><table><thead><tr><th>Título</th><th>Autor</th><th>Precio</th></tr></thead><tbody>")
+    for r in res.records {
+        s.push("<tr><td>${escape_html(r.title)}</td><td>${escape_html(r.author)}</td><td>${escape_html(r.price)}</td></tr>")
+    }
+    s.push("</tbody></table></div>")
+    if res.warnings.len() > 0 {
+        s.push("<h3>Avisos</h3><ul>")
+        for a in res.warnings { s.push("<li>${escape_html(a)}</li>") }
+        s.push("</ul>")
+    }
+    s.push("</section>")
+    s
+}
+
+// Lista las capturas guardadas, de la más reciente a la más antigua.
+fn history() -> str needs { std.sys.Fs } {
+    let ids: Vec<str> = []
+    try {
+        for e in std.sys.Fs.list("captures")? {
+            if crawler.is_capture_id(e.name) { ids.push(e.name.clone()) }
+        }
+    } catch {
+        _ => ids.clear()
+    }
+    ids.sort()
+    ids.reverse()
+    let s: str = "<h1>Capturas guardadas</h1><p class=\"lead\">Cada rastreo crea una carpeta en <code>crawler/captures/</code> con un JSON por petición y un resumen.</p>"
+    if ids.is_empty() {
+        s.push("<p>Todavía no hay capturas. <a href=\"/\">Haz tu primer rastreo</a>.</p>")
+        return layout("/captures", "Capturas", s)
+    }
+    s.push("<table><thead><tr><th>Fecha (UTC)</th><th>Archivos</th></tr></thead><tbody>")
+    for i in 0..std.num.min(ids.len(), 20u64) {
+        let id = ids[i].clone()
+        s.push("<tr><td>$id</td><td><a href=\"/captures/$id/summary.json\">summary.json</a>")
+        for n in 1u64..=21u64 {
+            let file_name = crawler.capture_file_name(n)
+            if std.sys.Fs.exists("captures/$id/$file_name") ?? false {
+                s.push(" <a href=\"/captures/$id/$file_name\">$file_name</a>")
+            }
+        }
+        s.push("</td></tr>")
+    }
+    s.push("</tbody></table>")
+    layout("/captures", "Capturas", s)
+}
+
+fn view_capture(id: str, file_name: str) -> http.Response needs { std.sys.Fs } {
+    if crawler.is_capture_id(id) && crawler.is_capture_file(file_name) {
+        try {
+            let text = std.sys.Fs.read_text("captures/$id/$file_name")?
+            return respond(200, "application/json; charset=utf-8", text).with_header("x-content-type-options", "nosniff")
+        } catch {
+            _ => ()
+        }
+    }
+    respond(404, "text/plain; charset=utf-8", "No existe esa captura.\n")
+}
+
+fn form_value(pairs: [(str, str)], key: str) -> str {
+    let value: str = ""
+    if http.Form.get_cloned(pairs, key) is .Some(v) { value.push(v.trim()) }
+    value
+}
+
+pub fn read_form(body: str) -> CrawlForm {
+    let pairs = http.Form.parse(body)
+    CrawlForm {
+        url: form_value(pairs, "url"),
+        max_pages: form_value(pairs, "max_pages"),
+        delay_ms: form_value(pairs, "delay_ms"),
+        item: form_value(pairs, "item"),
+        title: form_value(pairs, "title"),
+        author: form_value(pairs, "author"),
+        price: form_value(pairs, "price"),
+    }
+}
+
+fn respond(status: u16, content_type: str, text: str) -> http.Response {
+    http.Response.text(status, text.clone()).with_header("content-type", content_type)
+}
+
+fn respond_html(status: u16, html: str) -> http.Response {
+    http.Response.bytes(status, std.bytes.of_str(html)).with_header("content-type", "text/html; charset=utf-8")
+}
+
+fn download(file_name: str, content_type: str) -> http.Response needs { std.sys.Fs } {
+    try {
+        let text = std.sys.Fs.read_text("output/$file_name")?
+        respond(200, content_type, text).with_header("content-disposition", "attachment; filename=\"$file_name\"")
+    } catch {
+        _ => respond(404, "text/plain; charset=utf-8", "Todavía no hay datos: rastrea primero.\n")
+    }
+}
+
+fn run_crawl(f: CrawlForm) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    let errors = validate(f)
+    if errors.len() > 0 { return respond_html(400, page(f, error_list(errors))) }
+    let options = crawler.Options {
+        start: f.url.clone(),
+        max_pages: std.num.parse_u64(f.max_pages) ?? 1,
+        delay_ms: std.num.parse_u64(f.delay_ms) ?? 500,
+        selectors: crawler.Selectors { item: f.item.clone(), title: f.title.clone(), author: f.author.clone(), price: f.price.clone() },
+    }
+    let res = provide { http.ClientFetch(crawler.client_config(f.url)), crawler.HttpFetcher } {
+        crawler.crawl(options)
+    }
+    let id: str = ""
+    let failed = false
+    try {
+        crawler.save(res.records, "output")?
+    } catch {
+        _ => failed = true
+    }
+    try {
+        id.push(crawler.save_captures(res, f.url, "captures")?)
+    } catch {
+        _ => failed = true
+    }
+    let body = results_table(res, id)
+    if failed { body.push("<p class=\"error\">No se pudieron guardar todos los archivos.</p>") }
+    respond_html(200, page(f, body))
+}
+
+pub layer Web: http.App needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Post, "/crawl", 1)?
+        b.add(.Get, "/data.json", 2)?
+        b.add(.Get, "/data.csv", 3)?
+        b.add(.Get, "/tutorial", 4)?
+        b.add(.Get, "/captures", 5)?
+        b.add(.Get, "/captures/{id}/{file}", 6)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(response) { return response }
+        match req.route_id {
+            1 => {
+                // Otra web no debe poder lanzar rastreos desde tu navegador.
+                if (req.header("sec-fetch-site") ?? "") == "cross-site" {
+                    return respond(403, "text/plain; charset=utf-8", "Petición de otro sitio rechazada.\n")
+                }
+                try {
+                    let body = std.bytes.to_str(req.body_bytes())?
+                    run_crawl(read_form(body))
+                } catch {
+                    _ => respond(400, "text/plain; charset=utf-8", "Formulario ilegible.\n")
+                }
+            }
+            2 => download("books.json", "application/json; charset=utf-8")
+            3 => download("books.csv", "text/csv; charset=utf-8")
+            4 => respond_html(200, tutorial())
+            5 => respond_html(200, history())
+            6 => view_capture(req.param(0) ?? "", req.param(1) ?? "")
+            _ => respond_html(200, page(CrawlForm {}, ""))
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, http.DnsLookup, Web } {
+        std.sys.Stdio.eprintln("Formulario en el puerto 3000 (publicado por Pingap en http://127.0.0.1:8081)")
+        http.serve(3000)?
+    }
+}

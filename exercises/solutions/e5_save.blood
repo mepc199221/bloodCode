@@ -1,0 +1,5 @@
+namespace exercises.e5
+
+pub fn save(mut results_table: Map<str, i64>, title: str, cents: i64) {
+    results_table.insert(title.clone(), cents)
+}

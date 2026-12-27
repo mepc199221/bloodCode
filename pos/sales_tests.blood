@@ -1,0 +1,101 @@
+namespace pos
+
+fn first_code() -> str needs { sql.Db } fails { sql.Error } {
+    setup()?
+    let list = products()?
+    list[0].code.clone()
+}
+
+// Prepara un carrito con dos unidades del primer producto y devuelve el total.
+fn ready() -> u64 needs { sql.Db } fails { sql.Error } {
+    let code = first_code()?
+    let _ = add_to_cart(code)?
+    let _ = add_to_cart(code)?
+    total_of(cart_lines()?)
+}
+
+test "scanning twice adds quantity and unknown codes change nothing" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory } {
+        let total = ready() catch { _ => 0 }
+        assert total == 13980
+        let unknown = add_to_cart("2000000000008") catch { _ => true }
+        assert !unknown
+        let lines = cart_lines() catch { _ => [] }
+        assert lines.len() == 1 && lines[0].quantity == 2
+    }
+    }
+}
+
+test "an approved charge is recorded once and empties the cart" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory, Simulator } {
+        let _ = ready() catch { _ => 0 }
+        let number = cart_number() catch { _ => 0 }
+        let first = pay(number, "approved") catch { _ => 0 }
+        let again = pay(number, "approved") catch { _ => 0 }
+        assert first > 0 && first == again
+        let all = sales() catch { _ => [] }
+        assert all.len() == 1 && all[0].status == "paid" && all[0].total == 13980
+        let lines = cart_lines() catch { _ => [] }
+        assert lines.len() == 0
+    }
+    }
+}
+
+test "a declined or unanswered charge keeps the cart" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory, Simulator } {
+        let _ = ready() catch { _ => 0 }
+        let number = cart_number() catch { _ => 0 }
+        let _ = pay(number, "declined") catch { _ => 0 }
+        let lost = pay(number, "unreachable") catch { _ => 0 }
+        assert lost == 0
+        let all = sales() catch { _ => [] }
+        assert all.len() == 1 && all[0].status == "declined"
+        let lines = cart_lines() catch { _ => [] }
+        assert lines.len() == 1
+    }
+    }
+}
+
+test "a QR charge stays pending and can be cancelled" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory, Simulator } {
+        let _ = ready() catch { _ => 0 }
+        let number = cart_number() catch { _ => 0 }
+        let id = pay(number, "qr") catch { _ => 0 }
+        let pending = sales() catch { _ => [] }
+        assert pending[0].status == "pending" && pending[0].url.contains("/sim/pay/")
+        let _ = cancel_sale(id) catch { _ => () }
+        let after = sales() catch { _ => [] }
+        assert after[0].status == "cancelled"
+        let lines = cart_lines() catch { _ => [] }
+        assert lines.len() == 1
+    }
+    }
+}
+
+test "imports a crawler listing and skips products without price" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory } {
+        let _ = first_code() catch { _ => "" }
+        let text = r#"[{"title":"A","price":100,"url":"u1","brand":"x"},{"title":"B","price":0,"url":"u2"}]"#
+        let once = import_listing(21, text) catch { _ => Imported { added: 0, skipped: 0 } }
+        let _ = import_listing(21, text) catch { _ => Imported { added: 0, skipped: 0 } }
+        assert once.added == 1 && once.skipped == 1
+        let list = products() catch { _ => [] }
+        assert list.len() == 9
+        assert barcode_problem(list[8].code).is_empty() && list[8].code.starts_with("21")
+    }
+    }
+}
+
+test "reads Stripe answers" {
+    let declined = StripeReply { id: .None, status: .None, payment_status: .None, url: .None, error: .Some(StripeError { message: .Some("no"), code: .None }) }
+    let p = read_charge(402, declined) catch { _ => Payment { id: "", status: "error" } }
+    assert p.status == "declined" && p.detail == "no"
+    let paid = StripeReply { id: .Some("cs_1"), status: .Some("complete"), payment_status: .Some("paid"), url: .None, error: .None }
+    let q = read_session(200, paid) catch { _ => Payment { id: "", status: "error" } }
+    assert q.status == "paid"
+}

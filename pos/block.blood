@@ -1,0 +1,19 @@
+namespace pos
+
+// Reconoce que el sitio no quiere accesos automáticos. La respuesta correcta es parar.
+pub fn detect_block(status: u16, body: str) -> Option<str> {
+    let captcha = body.contains("validateCaptcha") || body.contains("cf-chl-") || body.contains("Type the characters you see")
+    let reason: str = ""
+    if captcha {
+        reason.push("el sitio pide resolver un CAPTCHA")
+    } else if status == 403 {
+        reason.push("acceso denegado (403)")
+    } else if status == 429 {
+        reason.push("demasiadas peticiones (429)")
+    } else if status == 503 {
+        reason.push("servicio no disponible o bloqueo (503)")
+    } else {
+        return .None
+    }
+    .Some(reason)
+}

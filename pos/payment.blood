@@ -1,0 +1,68 @@
+namespace pos
+
+// El proveedor de pago es un servicio con dos capas: Stripe y un simulador.
+// La tarjeta nunca pasa por este programa.
+
+pub struct PayError { pub cause: str }
+
+pub struct Payment {
+    pub id: str
+    pub status: str   // "paid", "declined", "pending", "expired"
+    pub url: str = "" // página donde paga el cliente (solo cobro con QR)
+    pub detail: str = ""
+}
+
+pub service Payments {
+    // Cobro en la caja con un medio de prueba.
+    fn charge(amount: u64, method: str, key: str) -> Payment fails { PayError }
+    // Página de pago para el teléfono del cliente.
+    fn checkout(amount: u64, description: str, key: str) -> Payment fails { PayError }
+    fn status(id: str) -> Payment fails { PayError }
+    fn cancel(id: str) fails { PayError }
+    fn mode() -> str
+}
+
+pub const BASE_URL: str = "http://127.0.0.1:8082"
+
+// Simula a Stripe sin red. El estado de los pagos con QR se guarda en la base de datos.
+pub layer Simulator: Payments needs { sql.Db } {
+    fn charge(amount: u64, method: str, key: str) -> Payment fails { PayError } {
+        if method == "unreachable" { fail PayError { cause: "el proveedor no respondió" } }
+        let status: str = if method == "approved" { "paid" } else { "declined" }
+        let detail: str = if method == "approved" { "" } else { "la tarjeta de prueba fue rechazada" }
+        Payment { id: "sim_$key", status, detail }
+    }
+
+    fn checkout(amount: u64, description: str, key: str) -> Payment fails { PayError } {
+        let id = "sim_cs_$key"
+        try {
+            let copy = id.clone()
+            sql"INSERT INTO sim_sessions(id, amount, status) VALUES($copy, $amount, 'pending') ON CONFLICT(id) DO NOTHING".exec()?
+        } catch {
+            _ => fail PayError { cause: "el simulador no pudo guardar el cobro" }
+        }
+        Payment { id: id.clone(), status: "pending", url: "$BASE_URL/sim/pay/$id" }
+    }
+
+    fn status(id: str) -> Payment fails { PayError } {
+        let found: str = ""
+        try {
+            let copy = id.clone()
+            found.push(sql"SELECT status FROM sim_sessions WHERE id = $copy".scalar<str>()?)
+        } catch {
+            _ => fail PayError { cause: "el simulador no conoce ese cobro" }
+        }
+        Payment { id: id.clone(), status: found }
+    }
+
+    fn cancel(id: str) fails { PayError } {
+        try {
+            let copy = id.clone()
+            let _ = sql"UPDATE sim_sessions SET status = 'expired' WHERE id = $copy AND status = 'pending'".exec()?
+        } catch {
+            _ => fail PayError { cause: "el simulador no pudo cancelar" }
+        }
+    }
+
+    fn mode() -> str { "Simulador" }
+}

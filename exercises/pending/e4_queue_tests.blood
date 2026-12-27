@@ -1,0 +1,12 @@
+namespace exercises.e4
+
+test "removes duplicates keeping order" {
+    let urls: Vec<str> = []
+    urls.push("b")
+    urls.push("a")
+    urls.push("b")
+    let r = unique(urls)
+    assert r.len() == 2
+    assert r[0] == "b"
+    assert r[1] == "a"
+}

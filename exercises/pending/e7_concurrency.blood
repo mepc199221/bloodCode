@@ -1,0 +1,34 @@
+namespace exercises.e7
+
+// Ejercicio 7 (opcional): descargar tres páginas a la vez.
+// Las descargas son simuladas (una espera), así no se carga ningún sitio.
+
+fn download(size: u64) -> u64 needs { std.tasks.Tasks, std.sys.Clock } {
+    std.time.sleep(std.time.millis(300))
+    size
+}
+
+// Una detrás de otra: las esperas se suman.
+pub fn one_by_one(a: u64, b: u64, c: u64) -> u64 needs { std.tasks.Tasks, std.sys.Clock } {
+    download(a) + download(b) + download(c)
+}
+
+// A la vez: `all` espera a las tres y devuelve los resultados en orden.
+pub fn at_once(a: u64, b: u64, c: u64) -> u64 needs { std.tasks.Tasks, std.sys.Clock } {
+    0 // TODO: usa `all` para descargar las tres a la vez y suma los resultados
+}
+
+// Se ejecuta con: blood run exercises.e7.main
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        provide { std.tasks.PoolTasks } {
+            let before = std.sys.Clock.now()
+            let first = one_by_one(10, 20, 30)
+            let middle = std.sys.Clock.now()
+            let second = at_once(10, 20, 30)
+            let after = std.sys.Clock.now()
+            std.sys.Stdio.write_out("en secuencia: $first bytes en ${(middle - before) / 1_000_000} ms\n")?
+            std.sys.Stdio.write_out("a la vez:     $second bytes en ${(after - middle) / 1_000_000} ms\n")?
+        }
+    }
+}

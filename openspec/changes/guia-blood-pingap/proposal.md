@@ -1,29 +1,32 @@
 ## Why
 
-El equipo técnico quiere aprender el lenguaje Blood usando Blood Code como ejemplo real, y ver una app propia publicada y probada. Hoy no existe material en español, paso a paso y reproducible, que cubra instalación, sintaxis, despliegue y pruebas.
+El equipo técnico quiere aprender el lenguaje Blood con un proyecto pequeño y útil: un rastreador web inspirado en los conceptos de Scrapy. Falta material en español, paso a paso y reproducible.
 
 ## What Changes
 
-- Guía para instalar T3 Code Desktop y Blood Code en Windows, comprobando primero que funcione (Blood Code no documenta soporte para Windows).
-- Lecciones de sintaxis de Blood 0.0.23 con ejercicios y soluciones, enlazadas con fragmentos del código de Blood Code.
-- App web de lista de tareas: interfaz en Preact, lógica de validación y conteo en Blood compilado a WebAssembly, y API en Go con chi.
-- Tareas guardadas en SQLite desde Go, con el driver `modernc.org/sqlite` (sin CGO).
-- Publicación local con Pingap delante de la app y de la API.
-- Podman, en lugar de Docker, para todos los contenedores, incluido el de compilación de Blood.
-- Pruebas unitarias, HTTP y de navegador, con reportes, trazas y capturas.
-- Explicación breve de cómo se usan Preact, Go/chi, SQLite y Podman en este proyecto.
+Fase 1 (todo el código propio en Blood):
+- Lecciones de sintaxis de Blood 0.0.23 con ejercicios y soluciones.
+- Rastreador de línea de comandos: descarga, parser HTML propio y pequeño, cola de URLs, limpieza y salida a JSON, CSV y SQLite.
+- Sitio de práctica local servido por Pingap.
+- Pruebas unitarias y de integración, con sus salidas guardadas.
+- Contenedores con Podman.
+- Guía para instalar T3 Code y Blood Code como ejemplo de código real.
 
-Fuera de alcance: servidor remoto, dominio y TLS público, autenticación de usuarios, CI, y modificar Blood Code.
+Incluye además un formulario web en Blood que oriente la configuración y lanzamiento de un rastreo, con pruebas de navegador en Playwright.
+
+Fase 2 (se detallará en otro cambio): comparación con Preact y Go/chi con SQLite.
+
+Fuera de alcance: servidor remoto, TLS público, autenticación, CI, modificar Blood Code, ejecutar JavaScript de las páginas y evadir bloqueos de sitios.
 
 ## Capabilities
 
 ### New Capabilities
 - `entorno-blood-code`: instalar, verificar y revertir T3 Code y Blood Code.
 - `aprendizaje-blood`: lecciones y ejercicios verificables del lenguaje.
-- `app-lista-tareas`: comportamiento de la app de demostración.
-- `api-tareas`: operaciones HTTP sobre las tareas y su persistencia.
-- `despliegue-pingap`: publicación local de la app y la API detrás de Pingap.
-- `pruebas-observables`: los niveles de prueba y sus evidencias.
+- `rastreador-web`: comportamiento del rastreador.
+- `interfaz-web`: formulario guiado sobre el rastreador.
+- `despliegue-pingap`: sitio de práctica local detrás de Pingap.
+- `pruebas-observables`: pruebas y evidencias.
 
 ### Modified Capabilities
 
@@ -31,6 +34,5 @@ Ninguna.
 
 ## Impact
 
-- Repositorio casi vacío: se agregan carpetas de guía, ejercicios, app, API, despliegue y pruebas.
-- Dependencias externas: T3 Code, Blood Code, Blood 0.0.23, Preact, Go, chi, `modernc.org/sqlite`, Pingap, Podman, WSL Ubuntu, Node.js y Playwright.
-- Equipo del lector: instala Podman, una app de escritorio y una interfaz de terceros, no oficial.
+- Se agregan carpetas de guía, ejercicios, rastreador, sitio de práctica, despliegue y pruebas.
+- Dependencias: Blood 0.0.23 (pre-alfa, TLS sin auditar), Pingap, Podman, T3 Code y Blood Code.

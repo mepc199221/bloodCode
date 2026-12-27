@@ -1,0 +1,26 @@
+namespace crawler
+
+pub const PRACTICE_SITE: str = "http://127.0.0.1:8080"
+
+// HTTP sin cifrar y direcciones privadas solo se permiten para el sitio de práctica.
+pub fn client_config(url: str) -> http.ClientFetchConfig {
+    let local = origin(url) == PRACTICE_SITE
+    http.ClientFetchConfig { allow_http: local, allow_private_ips: local }
+}
+
+pub fn main() fails { sql.Error, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let options = Options { start: "$PRACTICE_SITE/index.html" }
+        let res = provide { http.DnsLookup, http.ClientFetch(client_config(options.start)), HttpFetcher } {
+            crawl(options)
+        }
+        for r in res.records {
+            std.sys.Stdio.write_out("${r.title} | ${r.author} | ${r.price}\n")?
+        }
+        for a in res.warnings { std.sys.Stdio.write_out("aviso: $a\n")? }
+        save(res.records, "output")?
+        let id = save_captures(res, options.start, "captures")?
+        std.sys.Stdio.write_out("capturas en captures/$id/\n")?
+        std.sys.Stdio.write_out("${res.records.len()} registros de ${res.visited.len()} páginas, guardados en output/\n")?
+    }
+}

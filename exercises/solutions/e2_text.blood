@@ -1,0 +1,12 @@
+namespace exercises.e2
+
+pub fn title(html: str) -> str {
+    let marker = "<title>"
+    let p = html.find(marker) ?? html.len()
+    if p >= html.len() { return "" }
+    let start = p + marker.len()
+    let end = html.find_from("</title>", start) ?? start
+    let t: str = ""
+    t.push(html[start..end])
+    t
+}

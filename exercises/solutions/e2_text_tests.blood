@@ -1,0 +1,10 @@
+namespace exercises.e2
+
+test "finds the title" {
+    assert title("<head><title>Hola</title></head>") == "Hola"
+}
+
+test "missing or unclosed title returns empty" {
+    assert title("<p>nada</p>") == ""
+    assert title("<title>abierto") == ""
+}

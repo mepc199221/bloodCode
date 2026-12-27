@@ -1,30 +1,16 @@
 ## Purpose
 
-Publica la app de demostración en la máquina local mediante Pingap, de forma reproducible y explicada.
+Publica localmente con Pingap un sitio de práctica estable para rastrear sin depender de internet.
 
 ## ADDED Requirements
 
-### Requirement: Arranque local reproducible
-El proyecto SHALL publicar la app con un solo comando documentado después de compilarla, usando una versión fija de Pingap.
+### Requirement: Sitio de práctica local
+El proyecto SHALL publicar el sitio de práctica con un solo comando y una versión fija de Pingap, escuchando solo en la máquina local.
 
-#### Scenario: Servidor arriba
+#### Scenario: Sitio arriba
 - **WHEN** el lector ejecuta el comando de arranque
-- **THEN** la app abre en una dirección local y el archivo WebAssembly se entrega con tipo `application/wasm`
-
-#### Scenario: Ruta inexistente
-- **WHEN** se pide un archivo que no existe
-- **THEN** el servidor responde 404
-
-### Requirement: Exposición solo local
-Los puertos publicados MUST escuchar únicamente en la máquina local, y la contraseña de administración MUST definirse fuera del repositorio.
-
-#### Scenario: Sin contraseña en Git
-- **WHEN** se revisan los archivos versionados
-- **THEN** no hay contraseñas reales
-
-### Requirement: Configuración explicada
-La guía MUST explicar cada bloque de la configuración y cómo ver los registros.
+- **THEN** las páginas paginadas y `robots.txt` responden localmente
 
 #### Scenario: Diagnóstico
-- **WHEN** la app no carga
+- **WHEN** el sitio no responde
 - **THEN** la guía indica cómo validar la configuración y leer los registros

@@ -1,0 +1,10 @@
+namespace exercises.e7
+
+test "downloading at once gives the same total" {
+    provide { std.sys.Host } {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert one_by_one(1, 2, 3) == 6
+        assert at_once(1, 2, 3) == 6
+    }
+    }
+}

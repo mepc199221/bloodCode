@@ -1,0 +1,6 @@
+namespace exercises.e2
+
+// Ejercicio 2: devuelve el texto entre <title> y </title>, o "" si no está.
+pub fn title(html: str) -> str {
+    "" // TODO
+}

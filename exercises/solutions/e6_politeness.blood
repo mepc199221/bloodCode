@@ -1,0 +1,8 @@
+namespace exercises.e6
+
+pub fn is_allowed(disallowed: Vec<str>, path: str) -> bool {
+    for p in disallowed {
+        if path.starts_with(p) { return false }
+    }
+    true
+}

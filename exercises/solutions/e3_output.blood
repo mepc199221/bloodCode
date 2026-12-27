@@ -1,0 +1,9 @@
+namespace exercises.e3
+
+pub struct Book { pub title: str, pub cents: i64 }
+
+pub fn total(books: Vec<Book>) -> i64 {
+    let sum: i64 = 0
+    for l in books { sum = sum + l.cents }
+    sum
+}

@@ -1,0 +1,10 @@
+namespace exercises.e4
+
+pub fn unique(urls: Vec<str>) -> Vec<str> {
+    let seen_urls = Set.new<str>()
+    let result: Vec<str> = []
+    for u in urls {
+        if seen_urls.insert(u.clone()) { result.push(u.clone()) }
+    }
+    result
+}

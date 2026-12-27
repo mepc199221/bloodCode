@@ -1,0 +1,13 @@
+namespace pos
+
+// Pesos chilenos enteros con separador de miles: 12990 -> "$12.990".
+pub fn pesos(amount: u64) -> str {
+    let digits: str = "$amount"
+    let out: str = "$"
+    let n = digits.len()
+    for k in 0..n {
+        if k > 0 && (n - k) % 3 == 0 { out.push(".") }
+        out.push(digits[k..k + 1])
+    }
+    out
+}

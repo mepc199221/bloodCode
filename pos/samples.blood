@@ -1,0 +1,22 @@
+namespace pos.samples
+
+// Dibuja QR de varios largos para comprobarlos con un lector en las pruebas.
+// Se ejecuta con: blood run pos.samples.main
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("data/qr")?
+        let lengths: [u64; 7] = [10, 60, 130, 250, 420, 600, 850]
+        for i in 0..7u64 {
+            let text: str = "https://checkout.stripe.com/c/pay/"
+            text = text[0..std.num.min(text.len(), lengths[i])].clone()
+            let k: u64 = 0
+            while text.len() < lengths[i] {
+                text.push("${k % 10}")
+                k = k + 1
+            }
+            std.sys.write_text("data/qr/${lengths[i]}.svg", pos.qr_svg(text))?
+            std.sys.write_text("data/qr/${lengths[i]}.txt", text)?
+        }
+    }
+}

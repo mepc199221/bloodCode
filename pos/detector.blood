@@ -1,0 +1,110 @@
+namespace pos
+
+// Reconoce pasarelas de pago en el HTML de una página.
+// "integración": la página carga o envía algo a la pasarela.
+// "mención": solo aparece su nombre.
+
+pub struct Finding {
+    pub gateway: str
+    pub kind: str
+    pub evidence: str
+    pub page: str
+}
+
+struct Signature { pub gateway: str, pub domains: Vec<str>, pub names: Vec<str> }
+
+fn signatures() -> Vec<Signature> {
+    let list: Vec<Signature> = []
+    list.push(Signature { gateway: "Webpay / Transbank", domains: ["transbank.cl"], names: ["webpay", "transbank"] })
+    list.push(Signature { gateway: "Mercado Pago", domains: ["mercadopago.com", "mercadopago.cl"], names: ["mercado pago", "mercadopago"] })
+    list.push(Signature { gateway: "PayPal", domains: ["paypal.com", "paypalobjects.com"], names: ["paypal"] })
+    list.push(Signature { gateway: "Stripe", domains: ["js.stripe.com", "checkout.stripe.com", "api.stripe.com"], names: ["stripe"] })
+    list.push(Signature { gateway: "Khipu", domains: ["khipu.com"], names: ["khipu"] })
+    list
+}
+
+// Dirección a la que un elemento carga o envía algo. "" si el elemento no hace eso.
+fn resource_of(node: Node) -> str {
+    let url: str = ""
+    if node.tag == "script" || node.tag == "iframe" || node.tag == "img" {
+        url.push(attribute(node.attributes, "src"))
+    } else if node.tag == "form" {
+        url.push(attribute(node.attributes, "action"))
+    } else if node.tag == "link" {
+        url.push(node.href)
+    }
+    url
+}
+
+fn host_of(url: str) -> str {
+    let start = url.find("//") ?? url.len()
+    let host: str = ""
+    if start >= url.len() { return host }
+    let rest = url[start + 2..url.len()]
+    let end = rest.find("/") ?? rest.len()
+    let cut = rest[0..end]
+    host.push(cut[0..(cut.find("?") ?? cut.len())])
+    host
+}
+
+fn belongs_to(host: str, domain: str) -> bool {
+    host == domain || host.ends_with(".$domain")
+}
+
+// Un guion o un guion bajo pegados indican un nombre de clase CSS, no una mención.
+fn is_word_byte(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b == 45 || b == 95
+}
+
+// Posición del nombre como palabra completa; text.len() si no está.
+fn word_at(text: str, name: str) -> u64 {
+    let from: u64 = 0
+    while from < text.len() {
+        let at = text.find_from(name, from) ?? text.len()
+        if at >= text.len() { break }
+        let end = at + name.len()
+        let free_before = at == 0 || !is_word_byte(text.byte(at - 1))
+        let free_after = end >= text.len() || !is_word_byte(text.byte(end))
+        if free_before && free_after { return at }
+        from = at + 1
+    }
+    text.len()
+}
+
+fn around(text: str, at: u64) -> str {
+    let low = if at > 40 { at - 40 } else { 0 }
+    let start = text.floor_char_boundary(low)
+    let end = text.floor_char_boundary(std.num.min(at + 60, text.len()))
+    let out: str = ""
+    out.push(text[start..end].trim())
+    out
+}
+
+pub fn detect_gateways(html: str, page: str) -> Vec<Finding> {
+    let found: Vec<Finding> = []
+    let nodes = parse_html(html)
+    let lower = std.text.ascii_lower_str(html)
+    for s in signatures() {
+        let evidence: str = ""
+        for k in 0..nodes.len() {
+            let url = resource_of(nodes[k])
+            if url.is_empty() { continue }
+            let host = host_of(std.text.ascii_lower_str(url))
+            for domain in s.domains {
+                if evidence.is_empty() && belongs_to(host, domain) { evidence.push(url) }
+            }
+        }
+        if !evidence.is_empty() {
+            found.push(Finding { gateway: s.gateway.clone(), kind: "integración", evidence, page: page.clone() })
+            continue
+        }
+        for name in s.names {
+            let at = word_at(lower, name)
+            if at < lower.len() {
+                found.push(Finding { gateway: s.gateway.clone(), kind: "mención", evidence: around(lower, at), page: page.clone() })
+                break
+            }
+        }
+    }
+    found
+}

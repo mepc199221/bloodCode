@@ -1,0 +1,9 @@
+namespace exercises.e1
+
+// Ejercicio 1: un código 200 devuelve el texto "ok"; cualquier otro debe fallar con SinPagina.
+@derive(Show)
+pub struct MissingPage { pub status: u16 }
+
+pub fn check_status(status: u16) -> str fails { MissingPage } {
+    "" // TODO
+}

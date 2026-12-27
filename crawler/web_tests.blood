@@ -1,0 +1,21 @@
+namespace crawler.web
+
+test "escapes text for HTML" {
+    assert escape_html("<script>\"&'") == "&lt;script&gt;&quot;&amp;&#39;"
+}
+
+test "default form values are valid" {
+    assert validate(CrawlForm {}).len() == 0
+}
+
+test "rejects bad URL, limits and classes" {
+    let f = CrawlForm { url: "http://otro.test/", max_pages: "99", delay_ms: "0", item: "<b>" }
+    assert validate(f).len() == 4
+}
+
+test "reads the encoded form" {
+    let f = read_form("url=https%3A%2F%2Fa.test%2F&max_paginas=3&intervalo_ms=200&item=a+b")
+    assert f.url == "https://a.test/"
+    assert f.item == "a b"
+    assert f.author == ""
+}

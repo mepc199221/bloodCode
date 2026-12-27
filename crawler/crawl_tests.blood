@@ -1,0 +1,45 @@
+namespace crawler
+
+// Sitio falso en memoria: dos páginas que se enlazan entre sí.
+layer FakeSite: Fetcher {
+    fn fetch(url: str) -> Page fails { FetchError } {
+        let a = "<li class=\"book\"><h2 class=\"title\">A</h2><p class=\"price\">1.00</p></li><a href=\"b.html\">b</a><a href=\"/no/x.html\">x</a><a href=\"http://otro.test/\">fuera</a><a href=\"rota.html\">r</a>"
+        if url == "http://s.test/robots.txt" {
+            Page { status: 200, body: "User-agent: *\nDisallow: /no/\n" }
+        } else if url == "http://s.test/a.html" {
+            Page { status: 200, body: a.clone() }
+        } else if url == "http://s.test/b.html" {
+            Page { status: 200, body: "<a href=\"a.html\">volver</a>" }
+        } else if url == "http://s.test/rota.html" {
+            fail FetchError { cause: "sin conexión" }
+        } else {
+            Page { status: 404, body: "" }
+        }
+    }
+}
+
+test "visits each URL once, same site, honoring robots" {
+    provide { FakeSite, std.sys.Clock.Test } {
+        let res = crawl(Options { start: "http://s.test/a.html" })
+        assert res.visited.len() == 2
+        assert res.records.len() == 1
+        assert res.records[0].cents == 100
+        assert res.warnings.len() == 2
+    }
+}
+
+test "honors the page limit" {
+    provide { FakeSite, std.sys.Clock.Test } {
+        let res = crawl(Options { start: "http://s.test/a.html", max_pages: 1 })
+        assert res.visited.len() == 1
+    }
+}
+
+test "saving twice does not duplicate in SQLite" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let books: Vec<Record> = []
+        books.push(Record { title: "A", author: "B", price: "1.00", cents: 100, url: "u" })
+        assert save_sql(books)? == 1
+        assert save_sql(books)? == 1
+    }
+}

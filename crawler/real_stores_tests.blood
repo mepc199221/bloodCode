@@ -1,0 +1,30 @@
+namespace crawler
+
+fn page_with(data: str) -> str {
+    let s: str = "<html><script id=\"__NEXT_DATA__\" type=\"application/json\">"
+    s.push(data)
+    s.push("</script></html>")
+    s
+}
+
+test "reads an Easy listing from __NEXT_DATA__" {
+    let html = page_with(r#"{"props":{"pageProps":{"serverProductsResponse":{"productList":[{"productName":"Mesa","linkText":"mesa-1","prices":{"offerPrice":100,"normalPrice":150},"extra":true}]}}}}"#)
+    let found = easy_listing(html) catch { _ => [] }
+    assert found.len() == 1
+    assert found[0].price == 100
+    assert found[0].url == "https://www.easy.cl/mesa-1/p"
+}
+
+test "reads a Sodimac listing and drops the tracking query" {
+    let html = page_with(r#"{"props":{"pageProps":{"results":[{"displayName":"Arbol","url":"https://www.sodimac.cl/a/1?exp=so_com","prices":[{"type":"internetPrice","price":["32.990"]},{"type":"normalPrice","price":["59.990"]}]}]}}}"#)
+    let found = sodimac_listing(html) catch { _ => [] }
+    assert found.len() == 1
+    assert found[0].price == 32990
+    assert found[0].normal_price == 59990
+    assert found[0].url == "https://www.sodimac.cl/a/1"
+}
+
+test "removes tags from descriptions" {
+    assert plain_text("<p>Hola <b>mundo</b></p>").contains("mundo")
+    assert !plain_text("<p>Hola</p>").contains("<")
+}

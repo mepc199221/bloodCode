@@ -1,0 +1,93 @@
+namespace crawler.web
+
+// Estructura común y estilo. Criterios en .claude/skills/frontend-design/.
+
+pub fn stylesheet() -> str {
+    r#"
+:root{--bg:#e9eeec;--sheet:#fff;--text:#17262b;--muted:#4c6166;--rule:#c5d2ce;--crimson:#9e0b25;--green:#0e5e5a;--serif:Constantia,"Cambria",Georgia,serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.6 "Segoe UI",system-ui,sans-serif}
+h1,h2,h3{font-family:var(--serif);font-weight:700;line-height:1.2;margin:0 0 .5rem}
+h1{font-size:2.441rem;max-width:24ch}h2{font-size:1.563rem}h3{font-size:1.25rem}
+p{max-width:68ch;margin:0 0 1rem}
+a{color:var(--crimson);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--crimson);outline-offset:3px}
+.header{background:var(--sheet);border-bottom:1px solid var(--rule)}
+.header>div,main{max-width:70rem;margin:0 auto;padding:0 1.25rem}
+.header>div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 2rem}
+.brand{font:700 1.25rem var(--serif);margin:.9rem 0}
+.header nav{display:flex;gap:1.5rem}
+.header nav a{color:var(--text);text-decoration:none;padding:1rem 0;border-bottom:3px solid transparent}
+.header nav a[aria-current]{border-color:var(--crimson);font-weight:600}
+main{padding-top:2.5rem;padding-bottom:4rem}
+.lead{color:var(--muted);font-size:1.125rem}
+.pulse{display:block;width:100%;height:auto;margin:.5rem 0 1.5rem;overflow:visible}
+.pulse path{fill:none;stroke:var(--crimson);stroke-width:2.5;stroke-linejoin:round}
+.pulse .beat{font:600 15px "Segoe UI",sans-serif;fill:var(--muted)}.pulse .beat.bad{fill:var(--crimson);text-decoration:underline}
+.idle path{opacity:.55}
+@media (prefers-reduced-motion:no-preference){.pulse path{stroke-dasharray:1;animation:draw 1.4s ease-out}@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}}
+form{background:var(--sheet);border-top:4px solid var(--text);padding:1.5rem}
+.stages{display:grid;grid-template-columns:1.1fr 1.4fr 1fr;gap:2rem}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+legend{font:700 1.25rem var(--serif);padding:0;margin-bottom:.5rem}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 1rem}
+.wide{grid-column:1/-1}
+label{display:block;margin-top:.8rem;font-weight:600;font-size:.9rem}
+input{width:100%;font:inherit;padding:.45rem .1rem;border:0;border-bottom:2px solid #7c8f93;border-radius:0;background:transparent;color:inherit}
+input:focus{border-color:var(--crimson)}
+small{display:block;color:var(--muted);font-size:.8rem;line-height:1.45;margin-top:.25rem}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:1.25rem;margin-top:1.75rem}
+button{font:600 1.05rem "Segoe UI",sans-serif;padding:.8rem 2.4rem;border:0;border-radius:999px;background:var(--crimson);color:#fff;cursor:pointer}
+button:hover{background:#7d081d}
+.error{border-left:4px solid var(--crimson);background:var(--sheet);padding:.5rem 1rem;margin-top:1.5rem}
+section{margin-top:3.5rem}
+.headline{font:1.563rem/1.4 var(--serif);max-width:44ch}
+.request{background:var(--sheet);border-bottom:1px solid var(--rule);scroll-margin-top:1rem}
+.request summary{display:grid;grid-template-columns:2rem 3.5rem minmax(0,1fr) 6rem 1rem;gap:.75rem;align-items:center;padding:.7rem .9rem;cursor:pointer;list-style:none}
+.request summary::after{content:"+";font-size:1.25rem;color:var(--muted)}.request[open] summary::after{content:"−"}
+.request summary span:nth-child(3){overflow-wrap:anywhere}
+.request:target{outline:3px solid var(--crimson)}
+.ok{color:var(--green);font-weight:700}.bad{color:var(--crimson);font-weight:700}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.detail{padding:0 .9rem 1rem 3rem}
+code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:.9em}
+pre{background:#f4f7f6;border:1px solid var(--rule);padding:.9rem 1rem;overflow:auto;max-height:24rem;white-space:pre-wrap;word-break:break-word}
+.table-wrap{overflow-x:auto;margin-bottom:1.5rem}
+table{width:100%;border-collapse:collapse;background:var(--sheet)}
+th{font-family:var(--serif);border-bottom:2px solid var(--text)}
+th,td{padding:.55rem .9rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.manual{display:grid;grid-template-columns:14rem minmax(0,1fr);gap:3rem;align-items:start;margin-top:2rem}
+.toc{position:sticky;top:1rem}
+.toc ol{margin:0;padding-left:1.2rem}.toc li{margin-bottom:.45rem}.toc a{color:var(--text)}
+.steps{margin:0;padding:0;list-style:none;counter-reset:paso}
+.steps>li{counter-increment:paso;background:var(--sheet);padding:1.5rem 1.75rem;margin-bottom:1rem;scroll-margin-top:1rem}
+.steps h2::before{content:counter(paso) ". ";color:var(--crimson)}
+.check{max-width:none;border-top:1px solid var(--rule);padding-top:.75rem;margin:0;color:var(--green);font-weight:600}
+@media (max-width:60rem){.stages{grid-template-columns:1fr}.manual{grid-template-columns:1fr;gap:1rem}.toc{position:static}}
+@media (max-width:34rem){h1{font-size:1.953rem}.fields{grid-template-columns:1fr}.request summary{grid-template-columns:1.5rem 3rem minmax(0,1fr) 1rem}.request summary .num{display:none}.detail{padding-left:.9rem}.steps>li{padding:1.25rem 1rem}}
+"#
+}
+
+fn link(path: str, name: str, current: str) -> str {
+    let marker = if path == current { " aria-current=\"page\"" } else { "" }
+    "<a href=\"$path\"$marker>$name</a>"
+}
+
+pub fn layout(current: str, title: str, body: str) -> str {
+    let s: str = "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"icon\" href=\"data:,\"><title>${escape_html(title)}</title><style>"
+    s.push(stylesheet())
+    s.push("</style></head><body><header class=\"header\"><div><p class=\"brand\">Rastreador en Blood</p><nav aria-label=\"Principal\">")
+    s.push(link("/", "Laboratorio", current))
+    s.push(link("/tutorial", "Tutorial", current))
+    s.push(link("/captures", "Capturas", current))
+    s.push("</nav></div></header><main>")
+    s.push(body)
+    s.push("</main></body></html>")
+    s
+}
+
+// 1234567 microsegundos -> "1234.5 ms"
+pub fn ms(us: u64) -> str {
+    "${us / 1000}.${us % 1000 / 100} ms"
+}

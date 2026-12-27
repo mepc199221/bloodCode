@@ -1,0 +1,167 @@
+namespace crawler
+
+// Tres spiders para una tienda (menú, listado y ficha) y un inventario de cada página.
+// Las clases corresponden a https://books.toscrape.com, un sitio hecho para practicar.
+
+@derive(std.Json)
+pub struct Category { pub name: str, pub url: str }
+
+@derive(std.Json)
+pub struct Product { pub title: str, pub price: str, pub availability: str, pub rating: str, pub url: str, pub image: str }
+
+@derive(std.Json)
+pub struct Property { pub name: str, pub value: str }
+
+@derive(std.Json)
+pub struct ProductPage {
+    pub title: str
+    pub category: str
+    pub price: str
+    pub description: str
+    pub image: str
+    pub properties: Vec<Property>
+    pub url: str
+}
+
+@derive(std.Json)
+pub struct Inventory {
+    pub url: str
+    pub content_type: str
+    pub bytes: u64
+    pub elements: u64
+    pub links: u64
+    pub images: u64
+    pub forms: u64
+    pub tables: u64
+    pub scripts: u64
+    pub json_ld: Vec<str>
+    pub metadata: Vec<Property>
+}
+
+// Primer descendiente de `dentro` que cumple etiqueta y clase ("" = cualquiera). 0 si no hay.
+fn find_node(nodes: Vec<Node>, inside: u64, tag: str, class_name: str) -> u64 {
+    let k = inside + 1
+    while k < nodes.len() {
+        let matches = (tag.is_empty() || nodes[k].tag == tag) && (class_name.is_empty() || has_class(nodes[k], class_name))
+        if matches && (inside == 0 || is_descendant(nodes, k, inside)) { return k }
+        k = k + 1
+    }
+    0
+}
+
+fn text_of(nodes: Vec<Node>, k: u64) -> str {
+    let t: str = ""
+    if k != 0 { t.push(decode_entities(nodes[k].text.trim())) }
+    t
+}
+
+fn url_de(nodes: Vec<Node>, k: u64, name: str, base: str) -> str {
+    if k == 0 { return "" }
+    resolve(base, attribute(nodes[k].attributes, name))
+}
+
+pub fn spider_menu(nodes: Vec<Node>, base: str) -> Vec<Category> {
+    let menu: Vec<Category> = []
+    let container = find_node(nodes, 0, "div", "side_categories")
+    if container == 0 { return menu }
+    for k in 0..nodes.len() {
+        if nodes[k].tag == "a" && is_descendant(nodes, k, container) {
+            menu.push(Category { name: text_of(nodes, k), url: resolve(base, nodes[k].href) })
+        }
+    }
+    menu
+}
+
+pub fn spider_listing(nodes: Vec<Node>, base: str) -> Vec<Product> {
+    let products: Vec<Product> = []
+    for k in 0..nodes.len() {
+        if !has_class(nodes[k], "product_pod") { continue }
+        let h3 = find_node(nodes, k, "h3", "")
+        let link = if h3 == 0 { 0 } else { find_node(nodes, h3, "a", "") }
+        if link == 0 { continue }
+        let stars = find_node(nodes, k, "p", "star-rating")
+        let rating: str = ""
+        if stars != 0 { rating.push(nodes[stars].class_name.replace("star-rating", "").trim()) }
+        let available = find_node(nodes, k, "p", "availability")
+        products.push(Product {
+            title: attribute(nodes[link].attributes, "title"),
+            price: text_of(nodes, find_node(nodes, k, "p", "price_color")),
+            availability: text_of(nodes, available),
+            rating,
+            url: resolve(base, nodes[link].href),
+            image: url_de(nodes, find_node(nodes, k, "img", ""), "src", base),
+        })
+    }
+    products
+}
+
+pub fn next_page(nodes: Vec<Node>, base: str) -> str {
+    let li = find_node(nodes, 0, "li", "next")
+    if li == 0 { return "" }
+    url_de(nodes, find_node(nodes, li, "a", ""), "href", base)
+}
+
+pub fn spider_product(nodes: Vec<Node>, base: str) -> Option<ProductPage> {
+    let main_box = find_node(nodes, 0, "div", "product_main")
+    if main_box == 0 { return .None }
+    let properties: Vec<Property> = []
+    for k in 0..nodes.len() {
+        if nodes[k].tag != "tr" { continue }
+        let th = find_node(nodes, k, "th", "")
+        let td = find_node(nodes, k, "td", "")
+        if th != 0 && td != 0 { properties.push(Property { name: text_of(nodes, th), value: text_of(nodes, td) }) }
+    }
+    // La descripción es el primer <p> que sigue al bloque con id="product_description".
+    let description: str = ""
+    let seen = false
+    for k in 0..nodes.len() {
+        if attribute(nodes[k].attributes, "id") == "product_description" { seen = true }
+        if seen && nodes[k].tag == "p" {
+            description.push(text_of(nodes, k))
+            break
+        }
+    }
+    // Ruta de navegación: Inicio > Books > Categoría > Título.
+    let category: str = ""
+    let breadcrumb = find_node(nodes, 0, "ul", "breadcrumb")
+    if breadcrumb != 0 {
+        for k in 0..nodes.len() {
+            if nodes[k].tag == "a" && is_descendant(nodes, k, breadcrumb) {
+                category.clear()
+                category.push(text_of(nodes, k))
+            }
+        }
+    }
+    .Some(ProductPage {
+        title: text_of(nodes, find_node(nodes, main_box, "h1", "")),
+        category,
+        price: text_of(nodes, find_node(nodes, main_box, "p", "price_color")),
+        description,
+        image: url_de(nodes, find_node(nodes, 0, "img", ""), "src", base),
+        properties,
+        url: base.clone(),
+    })
+}
+
+// Qué trae una respuesta, sea HTML o JSON.
+pub fn take_inventory(nodes: Vec<Node>, url: str, content_type: str, bytes: u64) -> Inventory {
+    let inv = Inventory { url: url.clone(), content_type: content_type.clone(), bytes, elements: 0, links: 0, images: 0, forms: 0, tables: 0, scripts: 0, json_ld: [], metadata: [] }
+    for k in 1..nodes.len() {
+        let e = nodes[k].tag.clone()
+        if e.is_empty() { continue }
+        inv.elements = inv.elements + 1
+        if e == "a" { inv.links = inv.links + 1 }
+        if e == "img" { inv.images = inv.images + 1 }
+        if e == "form" { inv.forms = inv.forms + 1 }
+        if e == "table" { inv.tables = inv.tables + 1 }
+        if e == "script" {
+            inv.scripts = inv.scripts + 1
+            if attribute(nodes[k].attributes, "type") == "application/ld+json" { inv.json_ld.push(nodes[k].text.clone()) }
+        }
+        if e == "meta" {
+            let name = attribute(nodes[k].attributes, "name")
+            if !name.is_empty() { inv.metadata.push(Property { name, value: attribute(nodes[k].attributes, "content").trim().clone() }) }
+        }
+    }
+    inv
+}
