@@ -12,6 +12,7 @@ Proyecto didáctico para aprender el lenguaje [Blood](https://github.com/anomaly
 
 - [Requisitos](#requisitos)
 - [Arranque rápido](#arranque-rápido)
+- [Videos tutoriales](#videos-tutoriales)
 - [Cómo aprender](#cómo-aprender)
 - [Rastreador](#rastreador)
 - [Tiendas reales](#tiendas-reales-easy-y-sodimac)
@@ -59,6 +60,21 @@ powershell -ExecutionPolicy Bypass -File pos/start.ps1      # caja
 | <http://127.0.0.1:8082> | Caja |
 
 Para apagar: `podman pod stop practice pos`. Si cambias un `.blood`, vuelve a ejecutar el `start.ps1` del módulo.
+
+## Videos tutoriales
+
+Con las aplicaciones arrancadas: <http://127.0.0.1:8081/videos/index.html> (o `/videos/index.html` en la caja). Hay cuatro, con subtítulos, voz en español ([Kokoro](https://github.com/vincentsch/explainroo), generada en tu equipo), capítulos y transcripción: el rastreador, la caja, la sintaxis de Blood y cómo se construyó el proyecto.
+
+Para volver a grabarlos hacen falta ffmpeg, Node.js, espeak-ng, unos 1,1 GB de modelos de voz y las dos aplicaciones arrancadas, la caja sin clave de Stripe:
+
+```powershell
+cd tests/e2e; npm ci; npx playwright install chromium; cd ../..
+winget install --id eSpeak-NG.eSpeak-NG -e
+cd videos/voice; npm ci --ignore-scripts; node node_modules/explainroo/bin/explainroo.js doctor --fetch --language es; cd ../..
+node videos/make.js
+```
+
+La grabación añade ventas de ejemplo a la caja. El guion está en [`videos/scenes.js`](videos/scenes.js).
 
 ## Cómo aprender
 
@@ -171,6 +187,7 @@ Los reportes del rastreador quedan en `tests/reports/`.
 | `crawler/main.blood`, `store.blood`, `real.blood` | Entradas por línea de comandos |
 | `pos/` | Caja |
 | `exercises/` | Ejercicios y soluciones |
+| `videos/` | Guion, grabación y página de los videos tutoriales |
 | `guide/` | Guías |
 | `site/` | Catálogo inventado para practicar |
 | `deploy/` | Imagen de Blood, configuración de Pingap y arranque |

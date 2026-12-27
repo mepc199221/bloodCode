@@ -101,7 +101,7 @@ pub fn layout(route: str, title: str, mode: str, refresh: bool, body: str) -> st
         let here: str = if targets[i] == route { " aria-current=\"page\"" } else { "" }
         s.push("<a href=\"${targets[i]}\"$here>${icon(icons[i])}<span>${labels[i]}</span></a>")
     }
-    s.push("</nav></div></aside><div><div class=\"top\"><form class=\"modes\" method=\"post\" action=\"/appearance/mode\" aria-label=\"Modo de color\"><input type=\"hidden\" name=\"back\" value=\"$route\"><button id=\"mode-light\" name=\"mode\" value=\"light\">Claro</button><button id=\"mode-dark\" name=\"mode\" value=\"dark\">Oscuro</button><button id=\"mode-auto\" name=\"mode\" value=\"auto\">Auto</button></form><div>Pagos: $mode<small>Caja 1 · solo modo de prueba</small></div></div><div class=\"band\">Punto de venta de práctica escrito en Blood</div><main>")
+    s.push("</nav></div></aside><div><div class=\"top\"><form class=\"modes\" method=\"post\" action=\"/appearance/mode\" aria-label=\"Modo de color\"><input type=\"hidden\" name=\"back\" value=\"$route\"><button id=\"mode-light\" name=\"mode\" value=\"light\">Claro</button><button id=\"mode-dark\" name=\"mode\" value=\"dark\">Oscuro</button><button id=\"mode-auto\" name=\"mode\" value=\"auto\">Auto</button></form><div>Pagos: $mode<small>Caja 1 · solo modo de prueba</small></div></div><div class=\"band\">Punto de venta de práctica escrito en Blood · <a href=\"/videos/index.html\">Videos tutoriales</a></div><main>")
     s.push(body)
     s.push("</main></div></body></html>")
     s

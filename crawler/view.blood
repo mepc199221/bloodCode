@@ -81,6 +81,7 @@ pub fn layout(current: str, title: str, body: str) -> str {
     s.push(link("/", "Laboratorio", current))
     s.push(link("/tutorial", "Tutorial", current))
     s.push(link("/captures", "Capturas", current))
+    s.push(link("/videos/index.html", "Videos", current))
     s.push("</nav></div></header><main>")
     s.push(body)
     s.push("</main></body></html>")
