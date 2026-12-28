@@ -1,6 +1,6 @@
 // Genera un WAV por frase con la voz Kokoro en español, usando explainroo (versión fija).
 // Todo se calcula en este equipo. Uso: node speak.mjs lista.json
-// La lista es [{ "text": "...", "file": "ruta.wav" }]. La voz se cambia con VOICE=em_alex.
+// La lista es [{ "text": "...", "file": "ruta.wav" }]. La voz se cambia con VOICE=ef_dora.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,7 @@ if (!process.env.EXPLAINROO_ESPEAK && fs.existsSync(path.join(local, 'espeak-ng.
   process.env.ESPEAK_DATA_PATH = path.join(local, 'espeak-ng-data');
 }
 
-const voice = process.env.VOICE || 'ef_dora';
+const voice = process.env.VOICE || 'em_alex';
 const language = voiceLanguage(voice);
 const items = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const tts = await loadTTS({ log: console.error });
