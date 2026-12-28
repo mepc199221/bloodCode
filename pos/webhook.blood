@@ -1,0 +1,92 @@
+namespace pos
+
+// Avisos de Stripe (webhooks). La firma demuestra que el aviso viene de quien
+// conoce el secreto; sin eso, cualquiera podría marcar una venta como pagada.
+
+pub const WEBHOOK_TOLERANCE_S: i64 = 300
+
+// HMAC-SHA256 de "momento.cuerpo", en hexadecimal.
+pub fn signature_of(secret: str, timestamp: str, body: str) -> str {
+    let mac = std.crypto.HmacSha256.new(std.bytes.of_str(secret))
+    mac.update(std.bytes.of_str("$timestamp.$body"))
+    let digest = mac.finish()
+    let hex = "0123456789abcdef"
+    let out: str = ""
+    for b in digest {
+        let v = b.to_u64()
+        out.push(hex[v / 16..v / 16 + 1])
+        out.push(hex[v % 16..v % 16 + 1])
+    }
+    out
+}
+
+// Cabecera "t=<segundos>,v1=<firma>[,v1=<otra>]". `now` en segundos.
+// El momento firmado evita que un aviso capturado se reenvíe más tarde.
+pub fn valid_signature(secret: str, header: str, body: str, now: i64) -> bool {
+    if secret.is_empty() { return false }
+    let timestamp: str = ""
+    let signatures: Vec<str> = []
+    let from: u64 = 0
+    while from < header.len() {
+        let rest = header[from..header.len()]
+        let cut = rest.find(",") ?? rest.len()
+        let part = rest[0..cut]
+        if part.starts_with("t=") { timestamp.push(part[2..part.len()]) }
+        if part.starts_with("v1=") {
+            let value: str = ""
+            value.push(part[3..part.len()])
+            signatures.push(value)
+        }
+        from = from + cut + 1
+    }
+    let at = (std.num.parse_u64(timestamp) ?? 0).to_i64()
+    if at == 0 || now - at > WEBHOOK_TOLERANCE_S || at - now > WEBHOOK_TOLERANCE_S { return false }
+    let expected = signature_of(secret, timestamp, body)
+    let found = false
+    for s in signatures {
+        // Comparación en tiempo constante: no revela cuántos caracteres coinciden.
+        if std.crypto.ct_eq(std.bytes.of_str(s), std.bytes.of_str(expected)) { found = true }
+    }
+    found
+}
+
+@derive(std.Json)
+pub struct EventObject { pub id: Option<str>, pub payment_status: Option<str> }
+
+@derive(std.Json)
+pub struct EventData { pub object: EventObject }
+
+@derive(std.Json)
+pub struct Event { pub id: str, @std.Json(rename: "type") pub kind: str, pub data: EventData }
+
+fn seen_event(id: str) -> bool needs { sql.Db } fails { sql.Error } {
+    let copy = id.clone()
+    sql"SELECT COUNT(*) FROM webhook_events WHERE id = $copy".scalar<i64>()? > 0
+}
+
+// Aplica un aviso ya verificado. Devuelve qué hizo.
+// Stripe puede repetirlos: cada identificador se procesa una sola vez.
+pub fn apply_event(event: Event) -> str needs { sql.Db } fails { sql.Error } {
+    if seen_event(event.id)? { return "repetido" }
+    let provider: str = ""
+    if event.data.object.id is .Some(v) { provider.push(v) }
+    let paid = false
+    if event.data.object.payment_status is .Some(v) { paid = v == "paid" }
+    let completed = event.kind == "checkout.session.completed" || event.kind == "checkout.session.async_payment_succeeded"
+    let done: str = "ignorado"
+    if completed && paid {
+        if pending_sale(provider)? is .Some(id) {
+            settle_sale(id, "paid")?
+            done = "pagada"
+        }
+    } else if event.kind == "checkout.session.expired" {
+        if pending_sale(provider)? is .Some(id) {
+            settle_sale(id, "expired")?
+            done = "vencida"
+        }
+    }
+    // Se anota al final: si algo falla antes, el reintento de Stripe vuelve a procesarlo.
+    let copy = event.id.clone()
+    let _ = sql"INSERT INTO webhook_events(id) VALUES($copy) ON CONFLICT(id) DO NOTHING".exec()?
+    done
+}

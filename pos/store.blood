@@ -23,7 +23,7 @@ pub struct Sale {
 }
 
 pub fn setup() needs { sql.Db } fails { sql.Error } {
-    sql.exec_script("CREATE TABLE IF NOT EXISTS products(code TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, source TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS cart(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS register(id INTEGER PRIMARY KEY, cart INTEGER NOT NULL, token TEXT NOT NULL); INSERT OR IGNORE INTO register(id, cart, token) VALUES(1, 1, lower(hex(randomblob(8)))); CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, created TEXT NOT NULL, total INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT NOT NULL, url TEXT NOT NULL, millis INTEGER NOT NULL, cart INTEGER NOT NULL, detail TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS one_payment_per_cart ON sales(cart) WHERE status IN ('paid', 'pending'); CREATE TABLE IF NOT EXISTS sale_lines(sale INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sim_sessions(id TEXT PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL); CREATE TABLE IF NOT EXISTS stock(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS products(code TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, source TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS cart(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS register(id INTEGER PRIMARY KEY, cart INTEGER NOT NULL, token TEXT NOT NULL); INSERT OR IGNORE INTO register(id, cart, token) VALUES(1, 1, lower(hex(randomblob(8)))); CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, created TEXT NOT NULL, total INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT NOT NULL, url TEXT NOT NULL, millis INTEGER NOT NULL, cart INTEGER NOT NULL, detail TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS one_payment_per_cart ON sales(cart) WHERE status IN ('paid', 'pending'); CREATE TABLE IF NOT EXISTS sale_lines(sale INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sim_sessions(id TEXT PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL); CREATE TABLE IF NOT EXISTS stock(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS webhook_events(id TEXT PRIMARY KEY)")?
     seed()?
 }
 
@@ -159,15 +159,44 @@ pub fn pay(number: i64, method: str) -> i64 needs { sql.Db, Payments, std.sys.Cl
     record(lines, number, method, payment, millis)?
 }
 
+pub fn pending_sale(provider_id: str) -> Option<i64> needs { sql.Db } fails { sql.Error } {
+    let p = provider_id.clone()
+    sql"SELECT id FROM sales WHERE provider_id = $p AND status = 'pending'".scalar_opt<i64>()?
+}
+
+// Pasa una venta pendiente a su estado final. Lo usan la consulta y los avisos.
+pub fn settle_sale(id: i64, outcome: str) needs { sql.Db } fails { sql.Error } {
+    if sale(id)? is .Some(s) {
+        let status = outcome.clone()
+        let changed = sql"UPDATE sales SET status = $status WHERE id = $id AND status = 'pending'".exec()?
+        if changed == 1 && outcome == "paid" { close_cart(s.cart)? }
+    }
+}
+
+// Devuelve el dinero de una venta pagada y repone el stock. Repetirlo no hace nada.
+pub fn refund_sale(id: i64) needs { sql.Db, Payments } fails { sql.Error, PayError, SaleError } {
+    if sale(id)? is .Some(s) {
+        if s.status == "refunded" { return }
+        if s.status != "paid" { fail SaleError { cause: "solo se devuelven ventas pagadas" } }
+        // Primero el proveedor: si falla, la venta sigue pagada y se puede reintentar.
+        let token = sql"SELECT token FROM register WHERE id = 1".scalar<str>()?
+        Payments.refund(s.provider_id, "pos-$token-refund-$id")?
+        let changed = sql"UPDATE sales SET status = 'refunded' WHERE id = $id AND status = 'paid'".exec()?
+        if changed == 1 {
+            for l in sale_lines(id)? {
+                if stock_of(l.code)? is .Some(q) { set_stock(l.code, .Some(q + l.quantity))? }
+            }
+        }
+    }
+}
+
 // Consulta al proveedor una venta pendiente y la actualiza.
 pub fn refresh_sale(id: i64) needs { sql.Db, Payments } fails { sql.Error, PayError } {
     if sale(id)? is .Some(s) {
         if s.status != "pending" { return }
         let p = Payments.status(s.provider_id)?
         if p.status == "pending" { return }
-        let status = p.status.clone()
-        let _ = sql"UPDATE sales SET status = $status WHERE id = $id AND status = 'pending'".exec()?
-        if p.status == "paid" { close_cart(s.cart)? }
+        settle_sale(id, p.status)?
     }
 }
 
@@ -200,7 +229,7 @@ pub fn count_where(condition: str) -> u64 needs { sql.Db } fails { sql.Error } {
     } else if condition == "qr" {
         sql"SELECT COUNT(*) FROM sales WHERE status = 'paid' AND method = 'qr'".scalar<i64>()?
     } else {
-        sql"SELECT COUNT(*) FROM sales WHERE status NOT IN ('paid', 'pending')".scalar<i64>()?
+        sql"SELECT COUNT(*) FROM sales WHERE status NOT IN ('paid', 'pending', 'refunded')".scalar<i64>()?
     }
     n.to_u64()
 }

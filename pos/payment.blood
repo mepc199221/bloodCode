@@ -19,6 +19,8 @@ pub service Payments {
     fn checkout(amount: u64, description: str, key: str) -> Payment fails { PayError }
     fn status(id: str) -> Payment fails { PayError }
     fn cancel(id: str) fails { PayError }
+    // Devuelve el total de un cobro pagado.
+    fn refund(id: str, key: str) fails { PayError }
     fn mode() -> str
 }
 
@@ -62,6 +64,10 @@ pub layer Simulator: Payments needs { sql.Db } {
         } catch {
             _ => fail PayError { cause: "el simulador no pudo cancelar" }
         }
+    }
+
+    fn refund(id: str, key: str) fails { PayError } {
+        if !id.starts_with("sim_") { fail PayError { cause: "el simulador no conoce ese cobro" } }
     }
 
     fn mode() -> str { "Simulador" }

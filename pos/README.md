@@ -36,6 +36,10 @@ powershell -ExecutionPolicy Bypass -File pos/start.ps1
 - El QR lleva a la página de Stripe y se puede abrir desde el teléfono. Al terminar, el teléfono intenta volver a `127.0.0.1` y no carga: el resultado se ve en la caja.
 - **Falta verificar** un cobro completo con una clave real de prueba. Lo comprobado hasta ahora: la conexión llega a Stripe y una clave inválida se rechaza.
 
+## Devoluciones y avisos
+
+En una venta pagada, *Devolver venta* devuelve el total y repone el stock. `/webhooks/stripe` recibe los avisos de Stripe y solo acepta los firmados con `STRIPE_WEBHOOK_SECRET`; sin esa variable responde 503.
+
 ## Archivos
 
 | Archivo | Hace |
@@ -44,6 +48,7 @@ powershell -ExecutionPolicy Bypass -File pos/start.ps1
 | `store.blood`, `import.blood` | Catálogo, carrito y ventas en SQLite |
 | `payment.blood`, `stripe.blood` | Proveedor de pago: simulador y Stripe |
 | `qr.blood` | Generador de códigos QR en SVG |
+| `webhook.blood` | Firma y avisos de Stripe |
 | `detector.blood`, `analyze.blood` | Detector de pasarelas |
 | `dashboard.blood` | Panel con gráficos SVG |
 | `theme.blood` | Modo claro u oscuro, paletas y colores propios |
@@ -62,5 +67,5 @@ Las pruebas de navegador crean ventas de ejemplo en `pos/data/pos.db`; bórralo 
 ## Límites
 
 - No cobra dinero real. Según lo consultado, Stripe no permite a un comercio chileno cobrar de verdad; no se verificó en su lista oficial.
-- Sin usuarios, stock, boletas, terminal físico ni lectura con cámara. Es para un solo equipo.
+- Tiene usuarios opcionales, stock y comprobante, pero no boletas tributarias, terminal físico ni lectura con cámara. Es para un solo equipo.
 - El detector no entra al carrito ni al pago, así que "no detectada" no significa que el sitio no use una pasarela.

@@ -80,7 +80,7 @@ table{width:100%;border-collapse:collapse}th{color:var(--heading);font-family:va
 .total{font:700 2.6rem var(--serif);color:var(--heading);text-align:right;margin:.5rem 0}
 .error{color:var(--danger);border-left:4px solid var(--danger);padding:.5rem .75rem;background:var(--sheet)}
 .note{color:var(--muted);font-size:.85rem}
-.paid{color:var(--good);font-weight:700}.declined,.cancelled,.expired{color:var(--danger);font-weight:700}.pending{color:var(--warn);font-weight:700}
+.paid{color:var(--good);font-weight:700}.declined,.cancelled,.expired,.refunded{color:var(--danger);font-weight:700}.pending{color:var(--warn);font-weight:700}
 .qr{width:min(22rem,100%);height:auto;display:block;margin:0 auto 1rem}
 .url{word-break:break-all;font-size:.8rem}
 code{font-family:Consolas,monospace}
@@ -122,6 +122,7 @@ pub fn status_name(status: str) -> str {
         "pending" => "pendiente"
         "expired" => "expirada"
         "cancelled" => "cancelada"
+        "refunded" => "devuelta"
         _ => "desconocido"
     }
     name

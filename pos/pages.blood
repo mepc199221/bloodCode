@@ -44,7 +44,10 @@ pub fn sale_page(sale: pos.Sale, lines: Vec<pos.Line>, mode: str, message: str) 
         s.push("<form method=\"post\" action=\"/sales/${sale.id}/cancel\"><button class=\"plain\" type=\"submit\">Cancelar cobro</button></form>")
     } else {
         s.push("<h2>Siguiente</h2><p><a href=\"/\">Volver a la caja</a></p>")
-        if sale.status == "paid" { s.push("<p><a href=\"/sales/${sale.id}/receipt\">Ver comprobante</a></p>") }
+        if sale.status == "paid" {
+            s.push("<p><a href=\"/sales/${sale.id}/receipt\">Ver comprobante</a></p>")
+            s.push("<form method=\"post\" action=\"/sales/${sale.id}/refund\"><button class=\"plain\" type=\"submit\">Devolver venta</button></form><p class=\"note\">Devuelve el total y repone el stock.</p>")
+        }
     }
     s.push("</section></div>")
     layout("/sales", "Venta", mode, waiting, s)

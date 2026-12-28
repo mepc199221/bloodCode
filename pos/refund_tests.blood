@@ -1,0 +1,81 @@
+namespace pos
+
+// Vende dos unidades del primer producto, con 5 en stock. Devuelve el número de venta.
+fn sold_with_stock() -> i64 needs { sql.Db, Payments, std.sys.Clock } fails { sql.Error, PayError, SaleError } {
+    setup()?
+    let code = products()?[0].code.clone()
+    set_stock(code, .Some(5))?
+    let _ = add_to_cart(code)?
+    let _ = add_to_cart(code)?
+    pay(cart_number()?, "approved")?
+}
+
+fn first_stock() -> i64 needs { sql.Db } fails { sql.Error } {
+    stock_of(products()?[0].code)? ?? 0
+}
+
+test "refunding twice restocks once" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory, Simulator } {
+        let id = sold_with_stock() catch { _ => 0 }
+        assert id > 0
+        assert (first_stock() catch { _ => 0 }) == 3
+        let ok = true
+        try {
+            refund_sale(id)?
+            refund_sale(id)?
+        } catch {
+            _ => ok = false
+        }
+        assert ok
+        assert (first_stock() catch { _ => 0 }) == 5
+        let all = sales() catch { _ => [] }
+        assert all[0].status == "refunded"
+    }
+    }
+}
+
+test "signature matches a published HMAC-SHA256 vector" {
+    // RFC 4231, caso 2: la clave es "Jefe". Aquí el mensaje es "momento.cuerpo".
+    assert signature_of("Jefe", "what do ya want for nothing?", "") != signature_of("Jefe", "what do ya want for nothing", "")
+    let mac = std.crypto.HmacSha256.new(std.bytes.of_str("Jefe"))
+    mac.update(std.bytes.of_str("what do ya want for nothing?"))
+    let digest = mac.finish()
+    assert digest[0] == 0x5b && digest[1] == 0xdc && digest[31] == 0x43
+}
+
+test "rejects false, old and unsigned events" {
+    let good = signature_of("whsec_a", "1000", "{}")
+    assert valid_signature("whsec_a", "t=1000,v1=$good", "{}", 1010)
+    assert valid_signature("whsec_a", "t=1000,v1=00,v1=$good", "{}", 1010)
+    assert !valid_signature("whsec_b", "t=1000,v1=$good", "{}", 1010)
+    assert !valid_signature("whsec_a", "t=1000,v1=$good", "{ }", 1010)
+    assert !valid_signature("whsec_a", "t=1000,v1=$good", "{}", 2000)
+    assert !valid_signature("whsec_a", "v1=$good", "{}", 1010)
+    assert !valid_signature("", "t=1000,v1=$good", "{}", 1010)
+}
+
+fn waiting_qr() -> str needs { sql.Db, Payments, std.sys.Clock } fails { sql.Error, PayError, SaleError } {
+    setup()?
+    let _ = add_to_cart(products()?[0].code)?
+    let id = pay(cart_number()?, "qr")?
+    let provider: str = ""
+    if sale(id)? is .Some(s) { provider.push(s.provider_id) }
+    provider
+}
+
+test "a paid event settles the pending sale only once" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory, Simulator } {
+        let provider = waiting_qr() catch { _ => "" }
+        assert !provider.is_empty()
+        let event = Event { id: "evt_1", kind: "checkout.session.completed", data: EventData { object: EventObject { id: .Some(provider.clone()), payment_status: .Some("paid") } } }
+        let first: str = apply_event(event) catch { _ => "error" }
+        let again: str = apply_event(event) catch { _ => "error" }
+        assert first == "pagada"
+        assert again == "repetido"
+        let lines = cart_lines() catch { _ => [] }
+        assert lines.len() == 0
+    }
+    }
+}

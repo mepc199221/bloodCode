@@ -45,7 +45,7 @@ pub fn close_page(close: pos.DayClose, mode: str) -> str {
     s.push("<tr><td>Tarjeta</td><td class=\"num\">${close.card_count}</td><td class=\"num\">${pos.pesos(close.card_total.to_u64())}</td></tr>")
     s.push("<tr><td>QR</td><td class=\"num\">${close.qr_count}</td><td class=\"num\">${pos.pesos(close.qr_total.to_u64())}</td></tr>")
     s.push("<tr><th>Total del día</th><th class=\"num\">${close.card_count + close.qr_count}</th><th class=\"num\" id=\"day-total\">${pos.pesos(total.to_u64())}</th></tr></tbody></table>")
-    s.push("<p class=\"note\">Cobros sin pagar ese día (rechazados, cancelados o pendientes): ${close.unpaid_count}. <a href=\"/sales.csv\">Descargar todas las ventas en CSV</a></p></div>")
+    s.push("<p class=\"note\">Cobros sin pagar ese día (rechazados, cancelados o pendientes): ${close.unpaid_count}. Devueltas: <span id=\"refunded\">${close.refunded_count}</span> por ${pos.pesos(close.refunded_total.to_u64())}, fuera del total. <a href=\"/sales.csv\">Descargar todas las ventas en CSV</a></p></div>")
     layout("/close", "Cierre", mode, false, s)
 }
 

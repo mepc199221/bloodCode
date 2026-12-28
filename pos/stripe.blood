@@ -11,6 +11,7 @@ pub struct StripeReply {
     pub status: Option<str>
     pub payment_status: Option<str>
     pub url: Option<str>
+    pub payment_intent: Option<str>
     pub error: Option<StripeError>
 }
 
@@ -71,6 +72,18 @@ pub fn read_session(code: u16, reply: StripeReply) -> Payment fails { PayError }
     Payment { id: text_or(reply.id, ""), status, url: text_or(reply.url, "") }
 }
 
+// Traduce la respuesta de un reembolso. Uno ya hecho cuenta como éxito.
+pub fn read_refund(code: u16, reply: StripeReply) fails { PayError } {
+    if code == 401 { fail PayError { cause: "Stripe no acepta la clave" } }
+    let message: str = "Stripe respondió $code"
+    if reply.error is .Some(e) {
+        if text_or(e.code, "") == "charge_already_refunded" { return }
+        message = text_or(e.message, message)
+    }
+    if code != 200 { fail PayError { cause: message } }
+    if text_or(reply.status, "") == "failed" { fail PayError { cause: "Stripe no pudo devolver el dinero" } }
+}
+
 struct Answer { pub code: u16, pub reply: StripeReply }
 
 // Envía la petición. El mensaje de error nunca incluye la clave.
@@ -111,6 +124,23 @@ pub layer Stripe(secret: str): Payments needs { http.Client } {
     fn cancel(id: str) fails { PayError } {
         let a = call(secret, "checkout/sessions/${percent_encode(id)}/expire", "", "", true)?
         let _ = read_session(a.code, a.reply)?
+    }
+
+    fn refund(id: str, key: str) fails { PayError } {
+        // Un cobro con QR se identifica por su sesión; el dinero está en su PaymentIntent.
+        let intent: str = ""
+        if id.starts_with("cs_") {
+            let a = call(secret, "checkout/sessions/${percent_encode(id)}", "", "", false)?
+            let _ = read_session(a.code, a.reply)?
+            intent.push(text_or(a.reply.payment_intent, ""))
+        } else {
+            intent.push(id)
+        }
+        if intent.is_empty() { fail PayError { cause: "ese cobro no tiene un pago que devolver" } }
+        let fields: Vec<Field> = []
+        fields.push(Field { name: "payment_intent", value: intent })
+        let a = call(secret, "refunds", form_body(fields), key, true)?
+        read_refund(a.code, a.reply)?
     }
 
     fn mode() -> str { "Stripe (modo de prueba)" }
