@@ -22,7 +22,9 @@ test('un aviso firmado marca la venta como pagada, una sola vez', async ({ page,
   const code = await page.locator('tbody code').first().innerText();
   await page.goto('/');
   await page.getByLabel('Código de barras').fill(code);
+  const scanned = page.waitForEvent('load');
   await page.keyboard.press('Enter');
+  await scanned;
   await page.getByRole('button', { name: 'Cobrar con QR' }).click();
   const sale = page.url();
   const link = await page.locator('#pay-link').getAttribute('href');
@@ -40,7 +42,9 @@ test('devolver una venta la marca como devuelta', async ({ page }) => {
   const code = await page.locator('tbody code').first().innerText();
   await page.goto('/');
   await page.getByLabel('Código de barras').fill(code);
+  const scanned = page.waitForEvent('load');
   await page.keyboard.press('Enter');
+  await scanned;
   await page.getByRole('button', { name: 'Tarjeta aprobada' }).click();
   await page.getByRole('button', { name: 'Devolver venta' }).click();
   await expect(page.locator('#status')).toHaveText('devuelta');

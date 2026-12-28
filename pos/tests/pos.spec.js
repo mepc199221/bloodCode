@@ -32,10 +32,10 @@ async function firstCode(page) {
 async function scan(page, code) {
   await page.goto('/');
   await page.getByLabel('Código de barras').fill(code);
-  const done = page.waitForResponse((r) => r.url().endsWith('/scan'));
+  // Se espera la carga de la página que llega tras la redirección, no la que ya estaba.
+  const loaded = page.waitForEvent('load');
   await page.keyboard.press('Enter'); // como lo hace un lector USB
-  await done;
-  await page.waitForLoadState();
+  await loaded;
 }
 
 test('escanea, rechaza códigos malos y cobra con tarjeta de prueba', async ({ page }) => {
