@@ -1,0 +1,77 @@
+namespace crawler
+
+// Historial de precios: una fila por cada vez que un precio cambia.
+
+pub struct PriceChange {
+    pub url: str
+    pub title: str
+    pub before_cents: i64
+    pub now_cents: i64
+    pub seen_at: str
+}
+
+pub fn history_setup() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS price_history(id INTEGER PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, cents INTEGER NOT NULL, seen_at TEXT NOT NULL)")?
+}
+
+// Guarda solo los precios nuevos o distintos del último. Devuelve cuántos guardó.
+pub fn add_prices(records: Vec<Record>, seen_at: str) -> u64 needs { sql.Db } fails { sql.Error } {
+    history_setup()?
+    let added: u64 = 0
+    for r in records {
+        let url = r.url.clone()
+        let title = r.title.clone()
+        let c = r.cents
+        let at = seen_at.clone()
+        let changed = sql"INSERT INTO price_history(url, title, cents, seen_at) SELECT $url, $title, $c, $at WHERE COALESCE((SELECT cents FROM price_history WHERE url = $url AND title = $title ORDER BY id DESC LIMIT 1), -1) <> $c".exec()?
+        if changed == 1 { added = added + 1 }
+    }
+    added
+}
+
+@derive(sql.Row)
+pub struct Seen {
+    pub url: str
+    pub title: str
+    pub cents: i64
+    pub seen_at: str
+}
+
+// Recorre las filas ordenadas por producto y se queda con las dos últimas de cada uno.
+pub fn changes_of(rows: Vec<Seen>) -> Vec<PriceChange> {
+    let changes: Vec<PriceChange> = []
+    for i in 0..rows.len() {
+        let last = i + 1 == rows.len() || rows[i + 1].url != rows[i].url || rows[i + 1].title != rows[i].title
+        if !last || i == 0 || rows[i - 1].url != rows[i].url || rows[i - 1].title != rows[i].title { continue }
+        changes.push(PriceChange { url: rows[i].url.clone(), title: rows[i].title.clone(), before_cents: rows[i - 1].cents, now_cents: rows[i].cents, seen_at: rows[i].seen_at.clone() })
+    }
+    changes
+}
+
+// El último cambio de cada producto que tiene un precio anterior.
+pub fn price_changes() -> Vec<PriceChange> needs { sql.Db } fails { sql.Error } {
+    history_setup()?
+    changes_of(sql"SELECT url, title, cents, seen_at FROM price_history ORDER BY url, title, id".query_as<Seen>()?)
+}
+
+pub fn tracked_products() -> i64 needs { sql.Db } fails { sql.Error } {
+    history_setup()?
+    sql"SELECT COUNT(*) FROM (SELECT DISTINCT url, title FROM price_history)".scalar<i64>()?
+}
+
+// 1350 -> "13.50"; -100 -> "-1.00".
+pub fn money_text(cents: i64) -> str {
+    let sign = if cents < 0 { "-" } else { "" }
+    let v = if cents < 0 { 0 - cents } else { cents }
+    let rest = v % 100
+    let zero = if rest < 10 { "0" } else { "" }
+    "$sign${v / 100}.$zero$rest"
+}
+
+pub fn record_history(records: Vec<Record>, folder: str) -> u64 needs { std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let now = std.time.format_rfc3339(std.sys.Clock.wall())
+    provide { sql.sqlite.Open("$folder/history.db", sql.sqlite.OpenOptions {}) } {
+        add_prices(records, now)?
+    }
+}

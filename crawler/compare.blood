@@ -1,0 +1,25 @@
+namespace crawler
+
+// Comparación de dos capturas, dirección por dirección.
+
+pub struct Difference {
+    pub url: str
+    pub first: Option<Capture>
+    pub second: Option<Capture>
+}
+
+fn find_capture(list: Vec<Capture>, url: str) -> Option<Capture> {
+    for c in list {
+        if c.url == url { return .Some(c.clone()) }
+    }
+    .None
+}
+
+pub fn compare_captures(first: Vec<Capture>, second: Vec<Capture>) -> Vec<Difference> {
+    let rows: Vec<Difference> = []
+    for c in first { rows.push(Difference { url: c.url.clone(), first: .Some(c.clone()), second: find_capture(second, c.url) }) }
+    for c in second {
+        if find_capture(first, c.url) is .None { rows.push(Difference { url: c.url.clone(), first: .None, second: .Some(c.clone()) }) }
+    }
+    rows
+}

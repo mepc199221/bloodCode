@@ -1,0 +1,11 @@
+namespace exercises.e9
+
+test "e9 counts units by name" {
+    let names: Vec<str> = []
+    names.push("clavo")
+    names.push("brocha")
+    names.push("clavo")
+    assert units(names).len() == 2
+    assert units_of(names, "clavo") == 2
+    assert units_of(names, "tornillo") == 0
+}

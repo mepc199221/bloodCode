@@ -1,0 +1,15 @@
+namespace pricing
+
+// Lógica que se ejecuta en el navegador, compilada a WebAssembly.
+
+@export("price_delta")
+pub fn price_delta(before: i64, now: i64) -> i64 {
+    now - before
+}
+
+test "a rise is positive and a drop negative" {
+    assert price_delta(1250, 1375) == 125
+    assert price_delta(1375, 1250) == -125
+}
+
+pub fn main() { }

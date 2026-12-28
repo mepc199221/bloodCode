@@ -1,0 +1,103 @@
+namespace crawler.web
+
+// Pantallas de historial de precios y comparación de capturas.
+
+pub fn history_page(changes: Vec<crawler.PriceChange>, tracked: i64) -> str {
+    let s: str = "<h1>Historial de precios</h1><p class=\"lead\">Cada rastreo guarda un precio solo cuando cambia. Hay $tracked productos en seguimiento.</p>"
+    if changes.len() == 0 {
+        s.push("<p>Todavía no hay cambios. Edita un precio en <code>site/index.html</code> y vuelve a <a href=\"/\">rastrear</a>.</p>")
+    } else {
+        s.push("<div class=\"table-wrap\"><table><thead><tr><th>Producto</th><th>Antes</th><th>Ahora</th><th>Diferencia</th><th>Visto (UTC)</th></tr></thead><tbody>")
+        for c in changes {
+            let delta = c.now_cents - c.before_cents
+            let mark = if delta > 0 { "bad" } else { "ok" }
+            let sign = if delta > 0 { "+" } else { "" }
+            s.push("<tr><td>${escape_html(c.title)}</td><td>${crawler.money_text(c.before_cents)}</td><td>${crawler.money_text(c.now_cents)}</td><td class=\"$mark\">$sign${crawler.money_text(delta)}</td><td>${escape_html(c.seen_at)}</td></tr>")
+        }
+        s.push("</tbody></table></div>")
+    }
+    layout("/history", "Historial", s)
+}
+
+fn load_captures(id: str) -> Vec<crawler.Capture> needs { std.sys.Fs } {
+    let list: Vec<crawler.Capture> = []
+    if !crawler.is_capture_id(id) { return list }
+    for n in 1u64..=21u64 {
+        let file_name = crawler.capture_file_name(n)
+        try {
+            let text = std.sys.Fs.read_text("captures/$id/$file_name")?
+            list.push(std.json.decode<crawler.Capture>(text)?)
+        } catch {
+            _ => ()
+        }
+    }
+    list
+}
+
+fn capture_ids() -> Vec<str> needs { std.sys.Fs } {
+    let ids: Vec<str> = []
+    try {
+        for e in std.sys.Fs.list("captures")? {
+            if crawler.is_capture_id(e.name) { ids.push(e.name.clone()) }
+        }
+    } catch {
+        _ => ids.clear()
+    }
+    ids.sort()
+    ids.reverse()
+    ids
+}
+
+fn side(c: Option<crawler.Capture>) -> str {
+    if c is .Some(v) { return "<td>${v.status}</td><td class=\"num\">${ms(v.microseconds)}</td><td class=\"num\">${v.bytes}</td>" }
+    "<td class=\"bad\" colspan=\"3\">no está</td>"
+}
+
+fn picker_of(name: str, label: str, ids: Vec<str>, chosen: str) -> str {
+    let s: str = "<label for=\"$name\">$label</label><select id=\"$name\" name=\"$name\">"
+    for i in 0..std.num.min(ids.len(), 20u64) {
+        let mark = if ids[i] == chosen { " selected" } else { "" }
+        s.push("<option$mark>${ids[i]}</option>")
+    }
+    s.push("</select>")
+    s
+}
+
+pub fn compare_page(first: str, second: str) -> str needs { std.sys.Fs } {
+    let ids = capture_ids()
+    let s: str = "<h1>Comparar capturas</h1><p class=\"lead\">Elige dos rastreos para ver qué cambió en cada dirección.</p>"
+    if ids.len() < 2 {
+        s.push("<p>Hacen falta dos capturas. <a href=\"/\">Rastrea otra vez</a>.</p>")
+        return layout("/compare", "Comparar", s)
+    }
+    let a: str = if crawler.is_capture_id(first) { first.clone() } else { ids[1].clone() }
+    let b: str = if crawler.is_capture_id(second) { second.clone() } else { ids[0].clone() }
+    s.push("<form method=\"get\" action=\"/compare\">")
+    s.push(picker_of("a", "Primera", ids, a))
+    s.push(picker_of("b", "Segunda", ids, b))
+    s.push("<div class=\"actions\"><button type=\"submit\">Comparar</button></div></form>")
+    s.push("<div class=\"table-wrap\"><table id=\"comparison\"><thead><tr><th>Dirección</th><th>Estado</th><th>Tiempo</th><th>Bytes</th><th>Estado</th><th>Tiempo</th><th>Bytes</th></tr></thead><tbody>")
+    for row in crawler.compare_captures(load_captures(a), load_captures(b)) {
+        s.push("<tr><td>${escape_html(row.url)}</td>")
+        s.push(side(row.first.clone()))
+        s.push(side(row.second.clone()))
+        s.push("</tr>")
+    }
+    s.push("</tbody></table></div>")
+    layout("/compare", "Comparar", s)
+}
+
+pub fn history_view() -> http.Response needs { std.sys.Fs, std.sys.Clock } {
+    let changes: Vec<crawler.PriceChange> = []
+    let tracked: i64 = 0
+    try {
+        std.sys.Fs.make_dir_all("output")?
+        provide { sql.sqlite.Open("output/history.db", sql.sqlite.OpenOptions {}) } {
+            for c in crawler.price_changes()? { changes.push(c.clone()) }
+            tracked = crawler.tracked_products()?
+        }
+    } catch {
+        _ => return respond(500, "text/plain; charset=utf-8", "No se pudo leer el historial.\n")
+    }
+    respond_html(200, history_page(changes, tracked))
+}

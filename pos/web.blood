@@ -35,6 +35,14 @@ fn register(message: str, status: u16) -> http.Response needs { sql.Db, pos.Paym
     html(status, register_page(lines, cart, waiting, pos.Payments.mode(), message))
 }
 
+// Vista previa de precios que cambiarían al aplicar el listado de una tienda.
+fn updates_box(store: str, updates: Vec<pos.PriceUpdate>) -> str {
+    let s: str = "<form class=\"panel\" id=\"updates\" method=\"post\" action=\"/catalog/prices\"><h2>Precios distintos en el listado</h2><table><thead><tr><th>Producto</th><th class=\"num\">Catálogo</th><th class=\"num\">Listado</th></tr></thead><tbody>"
+    for u in updates { s.push("<tr><td>${escape_html(u.name)}</td><td class=\"num\">${pos.pesos(u.current.to_u64())}</td><td class=\"num\">${pos.pesos(u.listed.to_u64())}</td></tr>") }
+    s.push("</tbody></table><input type=\"hidden\" name=\"store\" value=\"${escape_html(store)}\"><div class=\"buttons\"><button type=\"submit\">Aplicar estos precios</button></div></form>")
+    s
+}
+
 fn show_sale(id: i64, message: str) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
     if pos.sale(id)? is .Some(s) {
         let lines = pos.sale_lines(id)?
@@ -59,7 +67,10 @@ fn scan(body: str) -> http.Response needs { sql.Db, pos.Payments } fails { sql.E
     if pos.open_sale(pos.cart_number()?)? is .Some(_) { return register("Hay un cobro pendiente: cancélalo para cambiar el carrito.", 409)? }
     let problem = pos.barcode_problem(code)
     if !problem.is_empty() { return register(problem, 400)? }
-    if !pos.add_to_cart(code)? { return register("No hay ningún producto con el código $code.", 404)? }
+    if !pos.add_to_cart(code)? {
+        if !pos.has_stock(code)? { return register("No queda stock del producto $code.", 409)? }
+        return register("No hay ningún producto con el código $code.", 404)?
+    }
     redirect("/")
 }
 
@@ -86,6 +97,7 @@ fn pay(body: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Clock }
 
 fn import_store(store: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Fs } fails { sql.Error } {
     let message: str = ""
+    let preview: str = ""
     if store != "easy" && store != "sodimac" {
         message.push("Tienda desconocida.")
     } else {
@@ -94,11 +106,13 @@ fn import_store(store: str) -> http.Response needs { sql.Db, pos.Payments, std.s
             let text = std.sys.Fs.read_text("/import/$store/listing.json")?
             let done = pos.import_listing(series, text)?
             message.push("Importados ${done.added} productos; ${done.skipped} sin precio se omitieron.")
+            let updates = pos.price_updates(series, text)?
+            if updates.len() > 0 { preview.push(updates_box(store, updates)) }
         } catch {
             _ => message.push("No se pudo importar. ¿Ejecutaste antes el rastreador (crawler.real.main)?")
         }
     }
-    html(200, catalog_page(pos.products()?, pos.Payments.mode(), message, ""))
+    html(200, catalog_page(pos.products()?, pos.Payments.mode(), message, "").replace("<h1>Catálogo</h1>", "<h1>Catálogo</h1>$preview"))
 }
 
 // Página de pago del simulador: hace las veces de Stripe Checkout.
@@ -120,11 +134,11 @@ fn sim_pay(id: str) -> http.Response needs { sql.Db } fails { sql.Error } {
     sim_page(id, if changed == 1 { "Pago recibido. Mira la caja." } else { "" })
 }
 
-// Texto buscado, tomado de "?q=...".
-fn search_of(query: [u8]) -> str {
+// Un campo de la consulta, por ejemplo "?q=..." o "?day=...".
+fn search_param(query: [u8], name: str) -> str {
     let found: str = ""
     try {
-        found.push(field(std.bytes.to_str(query)?, "q"))
+        found.push(field(std.bytes.to_str(query)?, name))
     } catch {
         _ => found.clear()
     }
@@ -176,7 +190,7 @@ fn stylesheet_response(theme: pos.Theme) -> http.Response {
     http.Response.bytes(200, std.bytes.of_str(pos.theme_css(theme))).with_header("content-type", "text/css; charset=utf-8").with_header("cache-control", "no-store")
 }
 
-fn post(route: u32, id: str, body: str, cookie: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs, http.Client } fails { sql.Error } {
+fn post(route: u32, id: str, body: str, cookie: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client } fails { sql.Error } {
     match route {
         1 => scan(body)?
         2 => remove(body)?
@@ -207,11 +221,23 @@ fn post(route: u32, id: str, body: str, cookie: str) -> http.Response needs { sq
         }
         19 => choose_colors(body, pos.theme_from_cookie(cookie))
         20 => remember(pos.palette("oceano"), "/appearance")
+        30 => save_stock(body)?
+        31 => apply_prices(field(body, "store"))?
+        32 => do_login(body)?
+        33 => {
+            pos.logout(cookie_value(cookie, "pos_session"))?
+            redirect("/login").with_header("set-cookie", session_cookie("", 0))
+        }
+        34 => add_user(body, cookie_value(cookie, "pos_session"))?
+        35 => {
+            pos.disable_access()?
+            redirect("/users").with_header("set-cookie", session_cookie("", 0))
+        }
         _ => sim_pay(id)?
     }
 }
 
-pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs, http.Client } {
+pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Post, "/scan", 1)?
@@ -235,6 +261,17 @@ pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs,
         b.add(.Post, "/appearance/reset", 20)?
         b.add(.Get, "/appearance", 21)?
         b.add(.Get, "/theme.css", 22)?
+        b.add(.Post, "/catalog/stock", 30)?
+        b.add(.Post, "/catalog/prices", 31)?
+        b.add(.Post, "/login", 32)?
+        b.add(.Post, "/logout", 33)?
+        b.add(.Post, "/users", 34)?
+        b.add(.Post, "/users/disable", 35)?
+        b.add(.Get, "/close", 40)?
+        b.add(.Get, "/sales.csv", 41)?
+        b.add(.Get, "/sales/{id}/receipt", 42)?
+        b.add(.Get, "/login", 43)?
+        b.add(.Get, "/users", 44)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -244,7 +281,11 @@ pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs,
         if req.header("cookie") is .Some(c) { cookie.push(c) }
         if req.param(0) is .Some(p) { id.push(p) }
         try {
-            if (req.route_id >= 1 && req.route_id <= 8) || (req.route_id >= 17 && req.route_id <= 20) {
+            // Con usuarios creados, todo pide sesión salvo entrar, el pago simulado y el estilo.
+            let open_route = req.route_id == 8 || req.route_id == 14 || req.route_id == 15 || req.route_id == 22 || req.route_id == 32 || req.route_id == 43
+            let token = cookie_value(cookie, "pos_session")
+            if !open_route && pos.has_users()? && pos.session_user(token)? is .None { return redirect("/login") }
+            if (req.route_id >= 1 && req.route_id <= 8) || (req.route_id >= 17 && req.route_id <= 20) || (req.route_id >= 30 && req.route_id <= 35) {
                 // Otra web no debe poder cobrar ni analizar desde tu navegador.
                 let site: str = req.header("sec-fetch-site") ?? "same-origin"
                 if site != "same-origin" && site != "none" { return plain(403, "Petición de otro sitio rechazada.\n") }
@@ -259,12 +300,24 @@ pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Fs,
             match req.route_id {
                 10 => html(200, sales_page(pos.sales()?, pos.Payments.mode()))
                 11 => open_sale_page(number_of(id))?
-                12 => html(200, catalog_page(pos.products()?, pos.Payments.mode(), "", search_of(req.query())))
+                12 => html(200, catalog_page(pos.products()?, pos.Payments.mode(), "", search_param(req.query(), "q")))
                 13 => html(200, detector_page(capture_folders(), pos.Payments.mode(), ""))
                 14 => sim_page(id, "")
                 16 => dashboard()?
                 21 => html(200, appearance_page(pos.theme_from_cookie(cookie), pos.Payments.mode(), ""))
                 22 => stylesheet_response(pos.theme_from_cookie(cookie))
+                40 => {
+                    let asked: str = search_param(req.query(), "day")
+                    let day: str = if pos.is_day(asked) { asked.clone() } else { pos.today() }
+                    html(200, close_page(pos.close_of(pos.all_sales()?, day), pos.Payments.mode()))
+                }
+                41 => http.Response.bytes(200, std.bytes.of_str(pos.sales_csv(pos.all_sales()?))).with_header("content-type", "text/csv; charset=utf-8").with_header("content-disposition", "attachment; filename=\"ventas.csv\"")
+                42 => receipt(number_of(id))?
+                43 => html(200, login_page(""))
+                44 => {
+                    let user: str = pos.session_user(token)? ?? ""
+                    html(200, users_page(!pos.has_users()?, user, pos.Payments.mode(), ""))
+                }
                 15 => html(200, layout("", "Pago recibido", pos.Payments.mode(), false, "<h1>Pago recibido</h1><p>Puedes volver a la caja.</p>"))
                 _ => register("", 200)?
             }

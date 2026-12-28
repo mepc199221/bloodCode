@@ -23,7 +23,7 @@ pub struct Sale {
 }
 
 pub fn setup() needs { sql.Db } fails { sql.Error } {
-    sql.exec_script("CREATE TABLE IF NOT EXISTS products(code TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, source TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS cart(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS register(id INTEGER PRIMARY KEY, cart INTEGER NOT NULL, token TEXT NOT NULL); INSERT OR IGNORE INTO register(id, cart, token) VALUES(1, 1, lower(hex(randomblob(8)))); CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, created TEXT NOT NULL, total INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT NOT NULL, url TEXT NOT NULL, millis INTEGER NOT NULL, cart INTEGER NOT NULL, detail TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS one_payment_per_cart ON sales(cart) WHERE status IN ('paid', 'pending'); CREATE TABLE IF NOT EXISTS sale_lines(sale INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sim_sessions(id TEXT PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL)")?
+    sql.exec_script("CREATE TABLE IF NOT EXISTS products(code TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, source TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS cart(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS register(id INTEGER PRIMARY KEY, cart INTEGER NOT NULL, token TEXT NOT NULL); INSERT OR IGNORE INTO register(id, cart, token) VALUES(1, 1, lower(hex(randomblob(8)))); CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY, created TEXT NOT NULL, total INTEGER NOT NULL, method TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT NOT NULL, url TEXT NOT NULL, millis INTEGER NOT NULL, cart INTEGER NOT NULL, detail TEXT NOT NULL); CREATE UNIQUE INDEX IF NOT EXISTS one_payment_per_cart ON sales(cart) WHERE status IN ('paid', 'pending'); CREATE TABLE IF NOT EXISTS sale_lines(sale INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sim_sessions(id TEXT PRIMARY KEY, amount INTEGER NOT NULL, status TEXT NOT NULL); CREATE TABLE IF NOT EXISTS stock(code TEXT PRIMARY KEY, quantity INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT NOT NULL, expires INTEGER NOT NULL)")?
     seed()?
 }
 
@@ -54,10 +54,11 @@ pub fn products() -> Vec<Product> needs { sql.Db } fails { sql.Error } {
     sql"SELECT code, name, price FROM products ORDER BY code".query_as<Product>()?
 }
 
-// false si el código no está en el catálogo.
+// false si el código no está en el catálogo o no queda stock.
 pub fn add_to_cart(code: str) -> bool needs { sql.Db } fails { sql.Error } {
     let c = code.clone()
     if sql"SELECT COUNT(*) FROM products WHERE code = $c".scalar<i64>()? == 0 { return false }
+    if !has_stock(code)? { return false }
     let d = code.clone()
     let _ = sql"INSERT INTO cart(code, quantity) VALUES($d, 1) ON CONFLICT(code) DO UPDATE SET quantity = quantity + 1".exec()?
     true
@@ -85,6 +86,7 @@ pub fn cart_number() -> i64 needs { sql.Db } fails { sql.Error } {
 // El carrito se pagó: se vacía y pasa a tener otro número.
 fn close_cart(number: i64) needs { sql.Db } fails { sql.Error } {
     if cart_number()? != number { return }
+    take_from_stock(cart_lines()?)?
     let _ = sql"DELETE FROM cart".exec()?
     let _ = sql"UPDATE register SET cart = cart + 1 WHERE id = 1".exec()?
 }
@@ -140,6 +142,8 @@ pub fn pay(number: i64, method: str) -> i64 needs { sql.Db, Payments, std.sys.Cl
     if number != cart_number()? { fail SaleError { cause: "ese carrito ya no existe" } }
     let lines = cart_lines()?
     if lines.len() == 0 { fail SaleError { cause: "el carrito está vacío" } }
+    let short = short_of(lines)?
+    if !short.is_empty() { fail SaleError { cause: "no queda stock de $short" } }
     let total = total_of(lines)
     // La clave cambia solo tras un rechazo: si no hubo respuesta, reintentar no cobra dos veces.
     // El identificador de la instalación evita repetir claves si se borra la base de datos.

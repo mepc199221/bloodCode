@@ -1,0 +1,48 @@
+namespace pos
+
+// Stock opcional: un producto sin fila en `stock` no se controla.
+
+pub fn stock_of(code: str) -> Option<i64> needs { sql.Db } fails { sql.Error } {
+    let c = code.clone()
+    sql"SELECT quantity FROM stock WHERE code = $c".scalar_opt<i64>()?
+}
+
+// .None quita el control de stock. Las cantidades negativas se guardan como 0.
+pub fn set_stock(code: str, quantity: Option<i64>) needs { sql.Db } fails { sql.Error } {
+    let c = code.clone()
+    if quantity is .Some(q) {
+        let n = if q < 0 { 0 } else { q }
+        let _ = sql"INSERT INTO stock(code, quantity) VALUES($c, $n) ON CONFLICT(code) DO UPDATE SET quantity = $n".exec()?
+    } else {
+        let _ = sql"DELETE FROM stock WHERE code = $c".exec()?
+    }
+}
+
+fn in_cart(code: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let c = code.clone()
+    sql"SELECT quantity FROM cart WHERE code = $c".scalar_opt<i64>()? ?? 0
+}
+
+// ¿Queda al menos una unidad más de las que ya hay en el carrito?
+pub fn has_stock(code: str) -> bool needs { sql.Db } fails { sql.Error } {
+    if stock_of(code)? is .Some(q) { return in_cart(code)? < q }
+    true
+}
+
+// Primer producto del carrito que pide más de lo que queda, o "" si alcanza.
+pub fn short_of(lines: Vec<Line>) -> str needs { sql.Db } fails { sql.Error } {
+    let name: str = ""
+    for l in lines {
+        if stock_of(l.code)? is .Some(q) {
+            if l.quantity > q && name.is_empty() { name.push(l.name) }
+        }
+    }
+    name
+}
+
+// Descuenta lo vendido. Se llama una sola vez por carrito, justo antes de vaciarlo.
+pub fn take_from_stock(lines: Vec<Line>) needs { sql.Db } fails { sql.Error } {
+    for l in lines {
+        if stock_of(l.code)? is .Some(q) { set_stock(l.code, .Some(q - l.quantity))? }
+    }
+}

@@ -21,3 +21,35 @@ pub fn import_listing(series: u64, text: str) -> Imported needs { sql.Db } fails
     }
     Imported { added, skipped }
 }
+
+pub struct PriceUpdate { pub code: str, pub name: str, pub current: i64, pub listed: i64 }
+
+// Productos ya importados cuyo precio en el listado es distinto. No cambia nada.
+pub fn price_updates(series: u64, text: str) -> Vec<PriceUpdate> needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let found: Vec<PriceUpdate> = []
+    let prefix = "$series"
+    for p in std.json.decode<Vec<ListedProduct>>(text)? {
+        if p.price == 0 { continue }
+        let source = p.url.clone()
+        if sql"SELECT code FROM products WHERE source = $source".scalar_opt<str>()? is .Some(code) {
+            if !code.starts_with(prefix) { continue }
+            let c = code.clone()
+            let current = sql"SELECT price FROM products WHERE code = $c".scalar<i64>()?
+            let listed = p.price.to_i64()
+            if current != listed { found.push(PriceUpdate { code, name: p.title.clone(), current, listed }) }
+        }
+    }
+    found
+}
+
+// Aplica los cambios. Los precios se vuelven a leer del listado, no del navegador.
+pub fn apply_price_updates(series: u64, text: str) -> u64 needs { sql.Db } fails { sql.Error, std.json.Bad } {
+    let changed: u64 = 0
+    for u in price_updates(series, text)? {
+        let code = u.code.clone()
+        let price = u.listed
+        let _ = sql"UPDATE products SET price = $price WHERE code = $code".exec()?
+        changed = changed + 1
+    }
+    changed
+}

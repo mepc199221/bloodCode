@@ -2,8 +2,18 @@
 
 [servers.pos]
 addr = "0.0.0.0:8082"
-locations = ["app"]
+locations = ["videos", "app"]
 access_log = "{method} {uri} {status}"
+
+# Videos tutoriales: archivos estáticos en /videos/.
+[locations.videos]
+path = "/videos/"
+plugins = ["videoFiles"]
+
+[plugins.videoFiles]
+category = "directory"
+path = "/media"
+charset = "utf-8"
 
 [locations.app]
 path = "/"

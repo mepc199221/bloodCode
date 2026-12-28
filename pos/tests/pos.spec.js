@@ -125,7 +125,7 @@ test('el menú lateral, el panel y el buscador', async ({ page }) => {
   await reset(page);
   await page.goto('/dashboard');
   const nav = page.getByRole('navigation', { name: 'Secciones' });
-  await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav.getByRole('link')).toHaveCount(8);
   await expect(nav.locator('[aria-current]')).toHaveText('Panel');
   const before = Number(await page.locator('#paid-count').innerText());
   await scan(page, await firstCode(page));

@@ -8,8 +8,9 @@ podman image exists blood:0.0.23
 if ($LASTEXITCODE -ne 0) {
     podman build -t blood:0.0.23 -f "$root/deploy/Containerfile.blood" "$root/deploy"; Assert-Ok
 }
+New-Item -ItemType Directory -Force "$root/videos/site" | Out-Null
 podman pod rm -f --ignore practice | Out-Null; Assert-Ok
-podman run -d --name site --pod new:practice -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v "$root/deploy/pingap.toml:/etc/pingap.toml:ro" -v "$root/site:/site:ro" docker.io/vicanso/pingap:0.18.0 pingap -c /etc/pingap.toml | Out-Null; Assert-Ok
+podman run -d --name site --pod new:practice -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v "$root/deploy/pingap.toml:/etc/pingap.toml:ro" -v "$root/site:/site:ro" -v "$root/videos/site:/media/videos:ro" docker.io/vicanso/pingap:0.18.0 pingap -c /etc/pingap.toml | Out-Null; Assert-Ok
 podman run -d --name web --pod practice -v blood-cache:/root/.cache -v "$root/crawler:/work" blood:0.0.23 sh -c "blood pkg fetch && blood run crawler.web.main" | Out-Null; Assert-Ok
 
 Write-Host 'Compilando la aplicacion...'

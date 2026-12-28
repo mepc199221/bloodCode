@@ -1,0 +1,15 @@
+namespace exercises.e9
+
+// Cuenta cuántas veces aparece cada nombre.
+pub fn units(names: Vec<str>) -> Map<str, u64> {
+    let counts = Map.new<str, u64>()
+    for n in names {
+        let before = counts.get_cloned(n) ?? 0u64
+        counts.insert(n.clone(), before + 1)
+    }
+    counts
+}
+
+pub fn units_of(names: Vec<str>, name: str) -> u64 {
+    units(names).get_cloned(name) ?? 0u64
+}

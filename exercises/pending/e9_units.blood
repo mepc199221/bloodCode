@@ -1,0 +1,10 @@
+namespace exercises.e9
+
+// Cuenta cuántas veces aparece cada nombre.
+pub fn units(names: Vec<str>) -> Map<str, u64> {
+    Map.new<str, u64>() // TODO: suma uno por cada nombre
+}
+
+pub fn units_of(names: Vec<str>, name: str) -> u64 {
+    units(names).get_cloned(name) ?? 0u64
+}

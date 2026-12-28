@@ -1,0 +1,11 @@
+namespace exercises.e10
+
+test "e10 counts numbers and texts" {
+    let prices: Vec<u64> = [990, 1490, 6990]
+    assert count_if(prices) { p => p > 1000 } == 2
+    let names: Vec<str> = []
+    names.push("clavo")
+    names.push("cinta")
+    names.push("brocha")
+    assert count_if(names) { n => n.starts_with("c") } == 2
+}

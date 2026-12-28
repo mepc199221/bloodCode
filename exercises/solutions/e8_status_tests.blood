@@ -1,0 +1,7 @@
+namespace exercises.e8
+
+test "e8 describes every status" {
+    assert describe(Status.Pending) == "pendiente"
+    assert describe(Status.Paid { amount: 990 }) == "pagada: 990"
+    assert describe(Status.Declined { reason: "sin fondos" }) == "rechazada: sin fondos"
+}

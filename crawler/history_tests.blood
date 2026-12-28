@@ -1,0 +1,37 @@
+namespace crawler
+
+fn book(cents: i64) -> Vec<Record> {
+    let list: Vec<Record> = []
+    list.push(Record { title: "A", author: "x", price: "p", cents, url: "u" })
+    list
+}
+
+test "history keeps only price changes" {
+    provide { std.sys.Host } {
+    provide { sql.sqlite.Memory } {
+        let first = add_prices(book(1250), "1") catch { _ => 9 }
+        let same = add_prices(book(1250), "2") catch { _ => 9 }
+        let higher = add_prices(book(1350), "3") catch { _ => 9 }
+        assert first == 1 && same == 0 && higher == 1
+        let changes = price_changes() catch { _ => [] }
+        assert changes.len() == 1
+        assert changes[0].before_cents == 1250 && changes[0].now_cents == 1350
+    }
+    }
+}
+
+test "money text keeps two decimals and sign" {
+    assert money_text(1350) == "13.50"
+    assert money_text(5) == "0.05"
+    assert money_text(-100) == "-1.00"
+}
+
+test "compares captures by address" {
+    let a: Vec<Capture> = []
+    let b: Vec<Capture> = []
+    a.push(Capture { number: 1, url: "x", status: 200, content_type: "", microseconds: 1, bytes: 1, headers: [], error: "", body: "" })
+    b.push(Capture { number: 1, url: "y", status: 200, content_type: "", microseconds: 1, bytes: 1, headers: [], error: "", body: "" })
+    let rows = compare_captures(a, b)
+    assert rows.len() == 2
+    assert rows[0].second is .None && rows[1].first is .None
+}

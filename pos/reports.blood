@@ -1,0 +1,70 @@
+namespace pos
+
+// Cierre de caja por día (UTC) y exportación de ventas.
+
+pub struct DayClose {
+    pub day: str
+    pub card_count: u64 = 0
+    pub card_total: i64 = 0
+    pub qr_count: u64 = 0
+    pub qr_total: i64 = 0
+    pub unpaid_count: u64 = 0
+}
+
+pub fn all_sales() -> Vec<Sale> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, created, total, method, status, provider_id, url, millis, cart, detail FROM sales ORDER BY id".query_as<Sale>()?
+}
+
+// Suma solo las ventas pagadas del día. `day` es "AAAA-MM-DD".
+pub fn close_of(sales: Vec<Sale>, day: str) -> DayClose {
+    let close = DayClose { day: day.clone() }
+    for s in sales {
+        if !s.created.starts_with(day) { continue }
+        if s.status != "paid" {
+            close.unpaid_count = close.unpaid_count + 1
+        } else if s.method == "qr" {
+            close.qr_count = close.qr_count + 1
+            close.qr_total = close.qr_total + s.total
+        } else {
+            close.card_count = close.card_count + 1
+            close.card_total = close.card_total + s.total
+        }
+    }
+    close
+}
+
+// ¿Es "AAAA-MM-DD"?
+pub fn is_day(text: str) -> bool {
+    if text.len() != 10 { return false }
+    for k in 0..10u64 {
+        let b = text.byte(k)
+        if k == 4 || k == 7 {
+            if b != 45 { return false }
+        } else if b < 48 || b > 57 {
+            return false
+        }
+    }
+    true
+}
+
+pub fn today() -> str needs { std.sys.Clock } {
+    let now = std.time.format_rfc3339(std.sys.Clock.wall())
+    let day: str = ""
+    day.push(now[0..10])
+    day
+}
+
+// Comillas dobladas; el apóstrofo evita que una hoja de cálculo ejecute fórmulas.
+fn cell(v: str) -> str {
+    let formula = v.starts_with("=") || v.starts_with("+") || v.starts_with("-") || v.starts_with("@")
+    let prefix = if formula { "'" } else { "" }
+    "\"$prefix${v.replace("\"", "\"\"")}\""
+}
+
+pub fn sales_csv(sales: Vec<Sale>) -> str {
+    let s: str = "id,fecha_utc,medio,estado,total,proveedor\n"
+    for v in sales {
+        s.push("${v.id},${cell(v.created)},${cell(v.method)},${cell(v.status)},${v.total},${cell(v.provider_id)}\n")
+    }
+    s
+}

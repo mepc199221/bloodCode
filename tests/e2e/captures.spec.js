@@ -42,7 +42,7 @@ test('el tutorial tiene siete pasos y el historial lista capturas', async ({ pag
 
 test('en pantalla estrecha no hay desplazamiento horizontal', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
-  for (const route of ['/', '/tutorial', '/captures']) {
+  for (const route of ['/', '/tutorial', '/captures', '/history', '/compare']) {
     await page.goto(route);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, route).toBeLessThanOrEqual(0);

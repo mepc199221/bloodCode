@@ -1,0 +1,7 @@
+Package {
+    name: "pricing"
+    version: "0.1.0"
+    entry: "pricing.main"
+    deps: []
+    ffi: Ffi { symbols: ["price_delta"] }
+}
