@@ -1,6 +1,6 @@
 ## 1. Base
 
-- [x] 1.1 Flujo de GitHub Actions (se comprueba al abrir el PR)
+- [x] 1.1 Flujo de GitHub Actions (comprobado en el PR #4)
 - [x] 1.2 Corregir documentación contradictoria
 
 ## 2. Rastreador

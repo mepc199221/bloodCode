@@ -259,7 +259,7 @@ openspec validate pos-blood-stripe --strict
 | Caja con simulador | Hecho |
 | Caché condicional, reintentos y alertas | Hecho |
 | Devoluciones y webhooks firmados | Hecho con el simulador y avisos firmados en local; sin probar contra Stripe |
-| Pruebas automáticas (GitHub Actions) | Escritas, sin ejecutar hasta subirlas |
+| Pruebas automáticas (GitHub Actions) | Hecho; pasan en una máquina limpia |
 | Cobro completo contra Stripe de prueba | Sin verificar |
 | Guía de T3 Code y [Blood Code](https://bloodcode.dev/) | Escrita, sin verificar en Windows |
 | Historial, stock, comprobante, cierre, usuarios y ejercicios e8-e12 | Hecho |
