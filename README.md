@@ -124,6 +124,14 @@ Navegador → Pingap :8081 → formulario (Blood) → rastreador (Blood) → Pin
 - Rastreo programado: añade `--pod practice -e TIMES=3 -e INTERVAL_SECONDS=300` y ejecuta `blood run crawler.schedule.main`.
 - Spiders de menú, listado, ficha e inventario sobre [books.toscrape.com](https://books.toscrape.com) ([guía](guide/05-store-spiders.md)).
 
+### Caché, reintentos y alertas
+
+- **Solo lo que cambió:** marca la casilla *Pedir solo lo que cambió* (o usa `USE_CACHE=1` por línea de comandos). Envía `If-None-Match` e `If-Modified-Since`; ante un 304 reutiliza la copia de `crawler/output/cache.db`. El rastreo programado la usa siempre.
+- **Reintentos:** como máximo dos. Ante fallo de red, 502 o 504 espera 1 s y 2 s. Ante 429 o 503 solo reintenta si el sitio envía `Retry-After` de 30 s o menos. Un CAPTCHA o un 403 detiene el rastreo sin insistir.
+- **Alertas:** los precios que suben o bajan un 5 % o más se avisan en pantalla y en la consola, y se marcan con ⚠ en el [historial](http://127.0.0.1:8081/history). Por línea de comandos el umbral se cambia con `ALERT_PERCENT`.
+
+Para probarlas: rastrea con la casilla marcada, cambia un precio en `site/index.html` y vuelve a rastrear.
+
 ### Capturas y tiempos
 
 Cada rastreo crea `crawler/captures/<fecha>/` con un archivo por petición (`001.json`, ...) y un `summary.json`: URL, estado, tipo de contenido, cabeceras, microsegundos, bytes y el cuerpo completo. El resumen separa el tiempo de red del de las pausas.
@@ -174,6 +182,19 @@ powershell -ExecutionPolicy Bypass -File pos/start.ps1
 
 Solo se aceptan claves de prueba. No la guardes en archivos del proyecto.
 
+### Devoluciones y avisos de Stripe
+
+- **Devolver:** en una venta pagada, *Devolver venta* devuelve el total una sola vez y repone el stock. El cierre del día la muestra aparte.
+- **Webhooks:** `/webhooks/stripe` marca ventas como pagadas o vencidas. Verifica la firma HMAC-SHA256, rechaza avisos de más de 5 minutos y procesa cada evento una vez.
+
+Para recibir avisos reales en tu equipo se necesita la [CLI de Stripe](https://docs.stripe.com/stripe-cli); este paso **no se ha verificado**:
+
+```powershell
+stripe listen --forward-to 127.0.0.1:8082/webhooks/stripe   # muestra un secreto whsec_...
+$env:STRIPE_WEBHOOK_SECRET = 'whsec_...'                    # en otra terminal
+powershell -ExecutionPolicy Bypass -File pos/start.ps1
+```
+
 ## Pruebas
 
 ```powershell
@@ -183,10 +204,14 @@ powershell -ExecutionPolicy Bypass -File pos/tests/run.ps1   # con la caja arran
 
 | Módulo | Unitarias (Blood) | Integración | Navegador (Playwright) |
 |---|---|---|---|
-| Rastreador | 26 | Rastreo local contra `tests/expected/books.csv` | 17 |
-| Caja | 28 | — | 11 |
+| Rastreador | 30 | Rastreo local contra `tests/expected/books.csv` | 18 |
+| Caja | 32 | — | 14 |
 
 Los reportes del rastreador quedan en `tests/reports/`.
+
+La prueba de webhooks firmados necesita `$env:STRIPE_WEBHOOK_SECRET` con cualquier valor de prueba antes de arrancar la caja y ejecutar las pruebas; sin él se omite.
+
+[GitHub Actions](.github/workflows/tests.yml) ejecuta todo esto en cada pull request hacia `main`.
 
 ## Estructura
 
@@ -198,6 +223,7 @@ Los reportes del rastreador quedan en `tests/reports/`.
 | `crawler/web.blood`, `view.blood`, `tutorial.blood`, `pulse.blood` | Interfaz web |
 | `crawler/main.blood`, `store.blood`, `real.blood` | Entradas por línea de comandos |
 | `pos/` | Caja |
+| `.github/workflows/` | Pruebas automáticas |
 | `compare/` | Go/chi, Preact y la función Blood en WebAssembly |
 | `exercises/` | Ejercicios y soluciones |
 | `videos/` | Guion, grabación y página de los videos tutoriales |
@@ -216,6 +242,7 @@ El proyecto se planifica con OpenSpec (probado con 1.7.0):
 | [`guia-blood-pingap`](openspec/changes/guia-blood-pingap) | Rastreador, guías y pruebas | 4.2: verificar Blood Code en Windows |
 | [`pos-blood-stripe`](openspec/changes/pos-blood-stripe) | Caja | 3.2: verificar contra Stripe con una clave de prueba |
 | [`ampliacion-modulos`](openspec/changes/ampliacion-modulos) | Historial, stock, usuarios, lecciones y comparación | — |
+| [`fiabilidad-y-devoluciones`](openspec/changes/fiabilidad-y-devoluciones) | CI, caché, reintentos, alertas, devoluciones y webhooks | 3.1: cobro real de prueba |
 
 ```powershell
 openspec validate guia-blood-pingap --strict
@@ -230,6 +257,9 @@ openspec validate pos-blood-stripe --strict
 | Descarga concurrente (lección y ejercicio `e7`) | Hecho |
 | Spiders de Easy y Sodimac | Hecho, como muestra de una categoría y un producto |
 | Caja con simulador | Hecho |
+| Caché condicional, reintentos y alertas | Hecho |
+| Devoluciones y webhooks firmados | Hecho con el simulador y avisos firmados en local; sin probar contra Stripe |
+| Pruebas automáticas (GitHub Actions) | Hecho; pasan en una máquina limpia |
 | Cobro completo contra Stripe de prueba | Sin verificar |
 | Guía de T3 Code y [Blood Code](https://bloodcode.dev/) | Escrita, sin verificar en Windows |
 | Historial, stock, comprobante, cierre, usuarios y ejercicios e8-e12 | Hecho |
@@ -240,6 +270,6 @@ Recorrido el 27-12-2026 sobre una copia limpia de los archivos, en un Windows 11
 ## Precauciones
 
 - Blood está en pre-alfa y puede cambiar sin compatibilidad. Su TLS no está auditado: no lo uses en producción ni para enviar contraseñas.
-- Ninguna de las dos aplicaciones tiene usuarios ni contraseñas: son solo para tu equipo (`127.0.0.1`).
+- El rastreador no tiene usuarios y en la caja son opcionales. Las dos aplicaciones son solo para tu equipo (`127.0.0.1`).
 - La caja no cobra dinero real. Según lo consultado, Stripe no permite a un comercio chileno cobrar de verdad; no se verificó en su lista oficial.
 - Antes de rastrear un sitio de terceros, revisa sus términos y su `robots.txt`.

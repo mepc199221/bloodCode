@@ -35,3 +35,13 @@ test "compares captures by address" {
     assert rows.len() == 2
     assert rows[0].second is .None && rows[1].first is .None
 }
+
+test "alerts only the changes of this run above the threshold" {
+    let changes: Vec<PriceChange> = []
+    changes.push(PriceChange { url: "u", title: "A", before_cents: 1000, now_cents: 900, seen_at: "now" })
+    changes.push(PriceChange { url: "u", title: "B", before_cents: 1000, now_cents: 1020, seen_at: "now" })
+    changes.push(PriceChange { url: "u", title: "C", before_cents: 1000, now_cents: 500, seen_at: "old" })
+    let alerts = alerts_of(changes, "now", 5)
+    assert alerts.len() == 1 && alerts[0].title == "A"
+    assert percent_of(changes[0]) == 0 - 10
+}

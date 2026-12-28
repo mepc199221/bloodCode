@@ -1,0 +1,47 @@
+namespace crawler
+
+// Caché de páginas para pedir "solo si cambió" (ETag y Last-Modified).
+
+@derive(sql.Row)
+pub struct Cached {
+    pub url: str
+    pub etag: str
+    pub modified: str
+    pub body: str
+}
+
+fn cache_setup() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS pages(url TEXT PRIMARY KEY, etag TEXT NOT NULL, modified TEXT NOT NULL, body TEXT NOT NULL)")?
+}
+
+pub fn load_pages() -> Vec<Cached> needs { sql.Db } fails { sql.Error } {
+    cache_setup()?
+    sql"SELECT url, etag, modified, body FROM pages".query_as<Cached>()?
+}
+
+pub fn store_pages(pages: Vec<Cached>) needs { sql.Db } fails { sql.Error } {
+    cache_setup()?
+    for p in pages {
+        let url = p.url.clone()
+        let etag = p.etag.clone()
+        let modified = p.modified.clone()
+        let body = p.body.clone()
+        let _ = sql"INSERT INTO pages(url, etag, modified, body) VALUES($url, $etag, $modified, $body) ON CONFLICT(url) DO UPDATE SET etag = $etag, modified = $modified, body = $body".exec()?
+    }
+}
+
+pub fn read_cache(folder: str) -> Vec<Cached> needs { std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let pages: Vec<Cached> = []
+    provide { sql.sqlite.Open("$folder/cache.db", sql.sqlite.OpenOptions {}) } {
+        for p in load_pages()? { pages.push(p.clone()) }
+    }
+    pages
+}
+
+pub fn write_cache(folder: str, pages: Vec<Cached>) needs { std.sys.Fs, std.sys.Clock } fails { sql.Error, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    provide { sql.sqlite.Open("$folder/cache.db", sql.sqlite.OpenOptions {}) } {
+        store_pages(pages)?
+    }
+}

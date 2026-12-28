@@ -3,16 +3,17 @@ namespace crawler.web
 // Pantallas de historial de precios y comparación de capturas.
 
 pub fn history_page(changes: Vec<crawler.PriceChange>, tracked: i64) -> str {
-    let s: str = "<h1>Historial de precios</h1><p class=\"lead\">Cada rastreo guarda un precio solo cuando cambia. Hay $tracked productos en seguimiento.</p>"
+    let s: str = "<h1>Historial de precios</h1><p class=\"lead\">Cada rastreo guarda un precio solo cuando cambia. Hay $tracked productos en seguimiento. ⚠ marca cambios de ${crawler.DEFAULT_ALERT_PERCENT} % o más.</p>"
     if changes.len() == 0 {
         s.push("<p>Todavía no hay cambios. Edita un precio en <code>site/index.html</code> y vuelve a <a href=\"/\">rastrear</a>.</p>")
     } else {
-        s.push("<div class=\"table-wrap\"><table><thead><tr><th>Producto</th><th>Antes</th><th>Ahora</th><th>Diferencia</th><th>Visto (UTC)</th></tr></thead><tbody>")
+        s.push("<div class=\"table-wrap\"><table><thead><tr><th>Producto</th><th>Antes</th><th>Ahora</th><th>Diferencia</th><th>%</th><th>Visto (UTC)</th></tr></thead><tbody>")
         for c in changes {
             let delta = c.now_cents - c.before_cents
             let mark = if delta > 0 { "bad" } else { "ok" }
             let sign = if delta > 0 { "+" } else { "" }
-            s.push("<tr><td>${escape_html(c.title)}</td><td>${crawler.money_text(c.before_cents)}</td><td>${crawler.money_text(c.now_cents)}</td><td class=\"$mark\">$sign${crawler.money_text(delta)}</td><td>${escape_html(c.seen_at)}</td></tr>")
+            let alert = if crawler.is_alert(c, crawler.DEFAULT_ALERT_PERCENT) { "⚠ " } else { "" }
+            s.push("<tr><td>${escape_html(c.title)}</td><td>${crawler.money_text(c.before_cents)}</td><td>${crawler.money_text(c.now_cents)}</td><td class=\"$mark\">$sign${crawler.money_text(delta)}</td><td>$alert${crawler.percent_of(c)} %</td><td>${escape_html(c.seen_at)}</td></tr>")
         }
         s.push("</tbody></table></div>")
     }
@@ -22,7 +23,7 @@ pub fn history_page(changes: Vec<crawler.PriceChange>, tracked: i64) -> str {
 fn load_captures(id: str) -> Vec<crawler.Capture> needs { std.sys.Fs } {
     let list: Vec<crawler.Capture> = []
     if !crawler.is_capture_id(id) { return list }
-    for n in 1u64..=21u64 {
+    for n in 1u64..=61u64 {
         let file_name = crawler.capture_file_name(n)
         try {
             let text = std.sys.Fs.read_text("captures/$id/$file_name")?

@@ -9,6 +9,8 @@ pub struct DayClose {
     pub qr_count: u64 = 0
     pub qr_total: i64 = 0
     pub unpaid_count: u64 = 0
+    pub refunded_count: u64 = 0
+    pub refunded_total: i64 = 0
 }
 
 pub fn all_sales() -> Vec<Sale> needs { sql.Db } fails { sql.Error } {
@@ -20,7 +22,10 @@ pub fn close_of(sales: Vec<Sale>, day: str) -> DayClose {
     let close = DayClose { day: day.clone() }
     for s in sales {
         if !s.created.starts_with(day) { continue }
-        if s.status != "paid" {
+        if s.status == "refunded" {
+            close.refunded_count = close.refunded_count + 1
+            close.refunded_total = close.refunded_total + s.total
+        } else if s.status != "paid" {
             close.unpaid_count = close.unpaid_count + 1
         } else if s.method == "qr" {
             close.qr_count = close.qr_count + 1

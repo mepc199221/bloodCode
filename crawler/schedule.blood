@@ -21,13 +21,16 @@ pub fn main() fails { sql.Error, std.sys.IoError } {
         let wait = interval(setting("INTERVAL_SECONDS", 300))
         let total = times(setting("TIMES", 3))
         for turn in 1u64..=total {
-            let options = crawler.Options { start: "${crawler.PRACTICE_SITE}/index.html" }
+            let options = crawler.Options { start: "${crawler.PRACTICE_SITE}/index.html", use_cache: true }
+            options.cache = crawler.read_cache("output")?
             let res = provide { http.DnsLookup, http.ClientFetch(crawler.client_config(options.start)), crawler.HttpFetcher } {
                 crawler.crawl(options)
             }
             let _ = crawler.save_captures(res, options.start, "captures")?
-            let changed = crawler.record_history(res.records, "output")?
-            std.sys.Stdio.write_out("vuelta $turn de $total: ${res.records.len()} registros, $changed precios nuevos o distintos\n")?
+            crawler.write_cache("output", res.fresh)?
+            let history = crawler.record_history(res.records, "output", crawler.alert_percent())?
+            for a in history.alerts { std.sys.Stdio.write_out("${crawler.alert_line(a)}\n")? }
+            std.sys.Stdio.write_out("vuelta $turn de $total: ${res.records.len()} registros, ${history.added} precios nuevos o distintos, ${res.not_modified} páginas sin cambios\n")?
             if turn < total { std.time.sleep(std.time.millis(wait.to_i64() * 1000)) }
         }
     }

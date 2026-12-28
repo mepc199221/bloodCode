@@ -1,0 +1,68 @@
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Secreto inventado: solo sirve para probar la firma de los avisos en local.
+      STRIPE_WEBHOOK_SECRET: whsec_local_tests
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Imagen de Blood
+        run: podman build -t blood:0.0.23 -f deploy/Containerfile.blood deploy
+      - name: Navegador de pruebas
+        run: |
+          foreach ($folder in 'tests/e2e', 'pos/tests') {
+            Push-Location $folder
+            npm ci
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            npx playwright install --with-deps chromium
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Pop-Location
+          }
+      - name: Arrancar
+        run: |
+          ./deploy/start.ps1
+          ./pos/start.ps1
+          ./compare/start.ps1
+      - name: Pruebas del rastreador
+        run: ./tests/run.ps1
+      - name: Pruebas de la caja
+        run: ./pos/tests/run.ps1
+      - name: Soluciones de los ejercicios
+        run: |
+          podman run --rm -v "${PWD}/exercises/solutions:/work" blood:0.0.23 sh -c "blood test 2>&1"
+          exit $LASTEXITCODE
+      - name: OpenSpec
+        run: |
+          foreach ($change in Get-ChildItem openspec/changes -Directory -Exclude archive) {
+            npx --yes "@fission-ai/openspec@1.7.0" validate $change.Name --strict
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Registros si algo falla
+        if: failure()
+        run: |
+          foreach ($name in 'web', 'site', 'pos-web', 'compare') { "== $name"; podman logs --tail 80 $name }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: reportes
+          path: |
+            tests/reports
+            pos/tests/results

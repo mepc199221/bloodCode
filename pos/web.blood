@@ -95,6 +95,35 @@ fn pay(body: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Clock }
     }
 }
 
+fn refund(id: i64) -> http.Response needs { sql.Db, pos.Payments } fails { sql.Error } {
+    try {
+        pos.refund_sale(id)?
+        redirect("/sales/$id")
+    } catch {
+        pos.PayError { cause } => show_sale(id, "No se devolvió: $cause. La venta sigue pagada.")?
+        pos.SaleError { cause } => show_sale(id, "No se devolvió: $cause.")?
+        _ => ?
+    }
+}
+
+// Aviso de Stripe. No usa sesión ni comprueba el origen: lo autentica la firma.
+fn webhook(secret: str, signature: str, raw: [u8]) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    if secret.is_empty() { return plain(503, "Falta STRIPE_WEBHOOK_SECRET.\n") }
+    let body: str = ""
+    try {
+        body.push(std.bytes.to_str(raw)?)
+    } catch {
+        _ => return plain(400, "Aviso ilegible.\n")
+    }
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    if !pos.valid_signature(secret, signature, body, now) { return plain(400, "Firma no válida.\n") }
+    let event = try std.json.decode<pos.Event>(body)
+    match event {
+        .Ok(e) => plain(200, "${pos.apply_event(e)?}\n")
+        .Err(_) => plain(400, "Aviso ilegible.\n")
+    }
+}
+
 fn import_store(store: str) -> http.Response needs { sql.Db, pos.Payments, std.sys.Fs } fails { sql.Error } {
     let message: str = ""
     let preview: str = ""
@@ -229,6 +258,7 @@ fn post(route: u32, id: str, body: str, cookie: str) -> http.Response needs { sq
             redirect("/login").with_header("set-cookie", session_cookie("", 0))
         }
         34 => add_user(body, cookie_value(cookie, "pos_session"))?
+        36 => refund(number_of(id))?
         35 => {
             pos.disable_access()?
             redirect("/users").with_header("set-cookie", session_cookie("", 0))
@@ -237,7 +267,7 @@ fn post(route: u32, id: str, body: str, cookie: str) -> http.Response needs { sq
     }
 }
 
-pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client } {
+pub layer Web(webhook_secret: str): http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Post, "/scan", 1)?
@@ -267,6 +297,8 @@ pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Ran
         b.add(.Post, "/logout", 33)?
         b.add(.Post, "/users", 34)?
         b.add(.Post, "/users/disable", 35)?
+        b.add(.Post, "/sales/{id}/refund", 36)?
+        b.add(.Post, "/webhooks/stripe", 37)?
         b.add(.Get, "/close", 40)?
         b.add(.Get, "/sales.csv", 41)?
         b.add(.Get, "/sales/{id}/receipt", 42)?
@@ -281,11 +313,16 @@ pub layer Web: http.App needs { sql.Db, pos.Payments, std.sys.Clock, std.sys.Ran
         if req.header("cookie") is .Some(c) { cookie.push(c) }
         if req.param(0) is .Some(p) { id.push(p) }
         try {
+            if req.route_id == 37 {
+                let signature: str = ""
+                if req.header("stripe-signature") is .Some(v) { signature.push(v) }
+                return webhook(webhook_secret, signature, req.body_bytes())?
+            }
             // Con usuarios creados, todo pide sesión salvo entrar, el pago simulado y el estilo.
             let open_route = req.route_id == 8 || req.route_id == 14 || req.route_id == 15 || req.route_id == 22 || req.route_id == 32 || req.route_id == 43
             let token = cookie_value(cookie, "pos_session")
             if !open_route && pos.has_users()? && pos.session_user(token)? is .None { return redirect("/login") }
-            if (req.route_id >= 1 && req.route_id <= 8) || (req.route_id >= 17 && req.route_id <= 20) || (req.route_id >= 30 && req.route_id <= 35) {
+            if (req.route_id >= 1 && req.route_id <= 8) || (req.route_id >= 17 && req.route_id <= 20) || (req.route_id >= 30 && req.route_id <= 36) {
                 // Otra web no debe poder cobrar ni analizar desde tu navegador.
                 let site: str = req.header("sec-fetch-site") ?? "same-origin"
                 if site != "same-origin" && site != "none" { return plain(403, "Petición de otro sitio rechazada.\n") }
@@ -335,14 +372,16 @@ pub fn main() fails { ConfigError, sql.Error, std.sys.IoError, http.RouteConflic
             std.sys.Stdio.eprintln("STRIPE_SECRET_KEY no es una clave de prueba (sk_test_...). No se arranca.")
             fail ConfigError { cause: "clave no permitida" }
         }
+        let hook: str = ""
+        if std.sys.Env.var("STRIPE_WEBHOOK_SECRET") is .Some(v) { hook.push(v.trim()) }
         std.sys.Fs.make_dir_all("data")?
         provide { sql.sqlite.Open("data/pos.db", sql.sqlite.OpenOptions {}), http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
             pos.setup()?
             std.sys.Stdio.eprintln("POS en el puerto 3000 (publicado por Pingap en http://127.0.0.1:8082)")
             if secret.is_empty() {
-                provide { pos.Simulator, Web } { http.serve(3000)? }
+                provide { pos.Simulator, Web(hook) } { http.serve(3000)? }
             } else {
-                provide { pos.Stripe(secret), Web } { http.serve(3000)? }
+                provide { pos.Stripe(secret), Web(hook) } { http.serve(3000)? }
             }
         }
     }

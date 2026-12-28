@@ -15,7 +15,7 @@ fn visit(url: str, started_at: u64, mut captures: Vec<crawler.Capture>, mut inve
     std.time.sleep(std.time.millis(500))
     let html: str = ""
     try {
-        let p = crawler.measure(url, started_at, mut captures)?
+        let p = crawler.measure(url, "", "", started_at, mut captures)?
         if crawler.detect_block(p.status, p.body) is .Some(reason) {
             warnings.push("$url: $reason. Se detiene el rastreo.")
             stop = true

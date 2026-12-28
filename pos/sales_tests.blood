@@ -92,10 +92,10 @@ test "imports a crawler listing and skips products without price" {
 }
 
 test "reads Stripe answers" {
-    let declined = StripeReply { id: .None, status: .None, payment_status: .None, url: .None, error: .Some(StripeError { message: .Some("no"), code: .None }) }
+    let declined = StripeReply { id: .None, status: .None, payment_status: .None, url: .None, payment_intent: .None, error: .Some(StripeError { message: .Some("no"), code: .None }) }
     let p = read_charge(402, declined) catch { _ => Payment { id: "", status: "error" } }
     assert p.status == "declined" && p.detail == "no"
-    let paid = StripeReply { id: .Some("cs_1"), status: .Some("complete"), payment_status: .Some("paid"), url: .None, error: .None }
+    let paid = StripeReply { id: .Some("cs_1"), status: .Some("complete"), payment_status: .Some("paid"), url: .None, payment_intent: .None, error: .None }
     let q = read_session(200, paid) catch { _ => Payment { id: "", status: "error" } }
     assert q.status == "paid"
 }

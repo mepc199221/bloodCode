@@ -17,6 +17,7 @@ pub struct CrawlForm {
     pub title: str = "title"
     pub author: str = "author"
     pub price: str = "price"
+    pub cache: str = "" // casilla "pedir solo lo que cambió"
 }
 
 fn is_class_name(t: str) -> bool {
@@ -64,7 +65,9 @@ pub fn page(f: CrawlForm, body: str) -> str {
     s.push("</div></fieldset><fieldset><legend>3. Con cuánta calma</legend><small>Menos páginas y más pausa cargan menos al sitio.</small><div class=\"fields\">")
     s.push(form_input("max_pages", "Máximo de páginas", f.max_pages, "Entre 1 y 20.", "ancho"))
     s.push(form_input("delay_ms", "Pausa entre peticiones (ms)", f.delay_ms, "Entre 200 y 2000.", "ancho"))
-    s.push("</div></fieldset></div><div class=\"actions\"><button type=\"submit\">Rastrear</button><span>Cada respuesta se guarda completa en <code>crawler/captures/</code>.</span></div></form>")
+    s.push("</div></fieldset></div>")
+    let checked = if f.cache.is_empty() { "" } else { " checked" }
+    s.push("<p><label><input type=\"checkbox\" name=\"cache\" value=\"1\"$checked style=\"width:auto\"> Pedir solo lo que cambió (ETag)</label><small>Las páginas sin cambios responden 304 y se reutiliza la copia guardada.</small></p><div class=\"actions\"><button type=\"submit\">Rastrear</button><span>Cada respuesta se guarda completa en <code>crawler/captures/</code>.</span></div></form>")
     s.push(body)
     layout("/", "Laboratorio - Rastreador en Blood", s)
 }
@@ -195,6 +198,7 @@ pub fn read_form(body: str) -> CrawlForm {
         title: form_value(pairs, "title"),
         author: form_value(pairs, "author"),
         price: form_value(pairs, "price"),
+        cache: form_value(pairs, "cache"),
     }
 }
 
@@ -224,14 +228,25 @@ fn run_crawl(f: CrawlForm) -> http.Response needs { std.sys.Fs, std.sys.Clock, s
         delay_ms: std.num.parse_u64(f.delay_ms) ?? 500,
         selectors: crawler.Selectors { item: f.item.clone(), title: f.title.clone(), author: f.author.clone(), price: f.price.clone() },
     }
+    let failed = false
+    if !f.cache.is_empty() {
+        options.use_cache = true
+        try {
+            options.cache = crawler.read_cache("output")?
+        } catch {
+            _ => failed = true
+        }
+    }
     let res = provide { http.ClientFetch(crawler.client_config(f.url)), crawler.HttpFetcher } {
         crawler.crawl(options)
     }
     let id: str = ""
-    let failed = false
+    let alerts: Vec<crawler.PriceChange> = []
     try {
         crawler.save(res.records, "output")?
-        let _ = crawler.record_history(res.records, "output")?
+        if options.use_cache { crawler.write_cache("output", res.fresh)? }
+        let history = crawler.record_history(res.records, "output", crawler.DEFAULT_ALERT_PERCENT)?
+        for a in history.alerts { alerts.push(a.clone()) }
     } catch {
         _ => failed = true
     }
@@ -240,7 +255,10 @@ fn run_crawl(f: CrawlForm) -> http.Response needs { std.sys.Fs, std.sys.Clock, s
     } catch {
         _ => failed = true
     }
-    let body = results_table(res, id)
+    let body: str = ""
+    if options.use_cache { body.push("<p id=\"cache-summary\">${res.not_modified} páginas sin cambios (304): se reutilizó la copia guardada.</p>") }
+    for a in alerts { body.push("<p class=\"error\" role=\"status\">${escape_html(crawler.alert_line(a))}</p>") }
+    body.push(results_table(res, id))
     if failed { body.push("<p class=\"error\">No se pudieron guardar todos los archivos.</p>") }
     respond_html(200, page(f, body))
 }
