@@ -13,7 +13,7 @@ fn visit(url: str, disallowed: Vec<str>, started_at: u64, mut captures: Vec<craw
     }
     std.time.sleep(std.time.millis(2000))
     try {
-        let p = crawler.measure(url, started_at, mut captures)?
+        let p = crawler.measure(url, "", "", started_at, mut captures)?
         if crawler.detect_block(p.status, p.body) is .Some(reason) {
             warnings.push("$url: $reason")
         } else if p.status != 200 {

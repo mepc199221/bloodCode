@@ -2,7 +2,7 @@ namespace crawler
 
 // Sitio falso en memoria: dos páginas que se enlazan entre sí.
 layer FakeSite: Fetcher {
-    fn fetch(url: str) -> Page fails { FetchError } {
+    fn fetch(url: str, etag: str, modified: str) -> Page fails { FetchError } {
         let a = "<li class=\"book\"><h2 class=\"title\">A</h2><p class=\"price\">1.00</p></li><a href=\"b.html\">b</a><a href=\"/no/x.html\">x</a><a href=\"http://otro.test/\">fuera</a><a href=\"rota.html\">r</a>"
         if url == "http://s.test/robots.txt" {
             Page { status: 200, body: "User-agent: *\nDisallow: /no/\n" }
@@ -24,7 +24,7 @@ test "visits each URL once, same site, honoring robots" {
         assert res.visited.len() == 2
         assert res.records.len() == 1
         assert res.records[0].cents == 100
-        assert res.warnings.len() == 2
+        assert res.warnings.len() == 4 // incluye los dos reintentos de la página sin conexión
     }
 }
 
@@ -42,4 +42,61 @@ test "saving twice does not duplicate in SQLite" {
         assert save_sql(books)? == 1
         assert save_sql(books)? == 1
     }
+}
+
+// Responde 304 cuando recibe el ETag que entregó.
+layer Unchanged: Fetcher {
+    fn fetch(url: str, etag: str, modified: str) -> Page fails { FetchError } {
+        if url.ends_with("/robots.txt") { return Page { status: 404, body: "" } }
+        if etag == "v1" { return Page { status: 304, body: "" } }
+        let headers: Vec<Header> = []
+        headers.push(Header { name: "ETag", value: "v1" })
+        Page { status: 200, body: "<li class=\"book\"><h2 class=\"title\">A</h2><p class=\"price\">1.00</p></li>", headers }
+    }
+}
+
+test "a second crawl reuses unchanged pages" {
+    provide { Unchanged, std.sys.Clock.Test } {
+        let first = crawl(Options { start: "http://s.test/a.html", use_cache: true })
+        assert first.not_modified == 0 && first.fresh.len() == 1
+        let options = Options { start: "http://s.test/a.html", use_cache: true }
+        for p in move first.fresh { options.cache.push(move p) }
+        let second = crawl(options)
+        assert second.not_modified == 1 && second.fresh.len() == 0
+        assert second.records.len() == 1 && second.records[0].cents == 100
+    }
+}
+
+// La primera petición de cada página pide volver en 2 segundos; la que dice "captcha", no.
+layer Busy: Fetcher needs { std.sys.Clock } {
+    fn fetch(url: str, etag: str, modified: str) -> Page fails { FetchError } {
+        if url.ends_with("/robots.txt") { return Page { status: 404, body: "" } }
+        let headers: Vec<Header> = []
+        headers.push(Header { name: "retry-after", value: "2" })
+        if url.ends_with("/captcha") { return Page { status: 429, body: "validateCaptcha", headers } }
+        if std.sys.Clock.now() < 1_500_000_000 { return Page { status: 429, body: "", headers } }
+        Page { status: 200, body: "<li class=\"book\"><h2 class=\"title\">A</h2><p class=\"price\">1.00</p></li>" }
+    }
+}
+
+test "waits what Retry-After asks and never retries a CAPTCHA" {
+    provide { std.sys.Clock.Test } {
+    provide { Busy } {
+        let ok = crawl(Options { start: "http://s.test/a.html" })
+        assert ok.records.len() == 1
+        assert ok.captures.len() == 3
+        let blocked = crawl(Options { start: "http://s.test/captcha" })
+        assert blocked.records.len() == 0 && blocked.captures.len() == 2
+    }
+    }
+}
+
+test "retries only what is temporary" {
+    assert retry_wait(0, true, "", "", 0) is .Some(_)
+    assert retry_wait(502, false, "", "", 1) is .Some(_)
+    assert retry_wait(502, false, "", "", 2) is .None
+    assert retry_wait(429, false, "", "", 0) is .None
+    assert retry_wait(503, false, "3600", "", 0) is .None
+    assert retry_wait(403, false, "1", "", 0) is .None
+    assert retry_wait(404, false, "", "", 0) is .None
 }

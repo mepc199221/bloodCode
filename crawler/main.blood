@@ -8,9 +8,18 @@ pub fn client_config(url: str) -> http.ClientFetchConfig {
     http.ClientFetchConfig { allow_http: local, allow_private_ips: local }
 }
 
+// ALERT_PERCENT cambia el umbral de las alertas de precio.
+pub fn alert_percent() -> i64 needs { std.sys.Env } {
+    if std.sys.Env.var("ALERT_PERCENT") is .Some(v) { return (std.num.parse_u64(v) ?? 5).to_i64() }
+    DEFAULT_ALERT_PERCENT
+}
+
 pub fn main() fails { sql.Error, std.sys.IoError } {
     provide { std.sys.Host } {
-        let options = Options { start: "$PRACTICE_SITE/index.html" }
+        let cached = std.sys.Env.var("USE_CACHE") is .Some(_)
+        let options = Options { start: "$PRACTICE_SITE/index.html", use_cache: cached }
+        if cached { options.cache = read_cache("output")? }
+        let percent = alert_percent()
         let res = provide { http.DnsLookup, http.ClientFetch(client_config(options.start)), HttpFetcher } {
             crawl(options)
         }
@@ -19,7 +28,12 @@ pub fn main() fails { sql.Error, std.sys.IoError } {
         }
         for a in res.warnings { std.sys.Stdio.write_out("aviso: $a\n")? }
         save(res.records, "output")?
-        let _ = record_history(res.records, "output")?
+        if cached {
+            write_cache("output", res.fresh)?
+            std.sys.Stdio.write_out("${res.not_modified} páginas sin cambios (304)\n")?
+        }
+        let history = record_history(res.records, "output", percent)?
+        for a in history.alerts { std.sys.Stdio.write_out("${alert_line(a)}\n")? }
         let id = save_captures(res, options.start, "captures")?
         std.sys.Stdio.write_out("capturas en captures/$id/\n")?
         std.sys.Stdio.write_out("${res.records.len()} registros de ${res.visited.len()} páginas, guardados en output/\n")?

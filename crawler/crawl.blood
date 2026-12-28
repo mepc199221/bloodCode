@@ -13,13 +13,16 @@ pub struct FetchError { pub cause: str }
 
 // Cómo se obtiene una página. En producción se usa HTTP; en las pruebas, memoria.
 pub service Fetcher {
-    fn fetch(url: str) -> Page fails { FetchError }
+    // `etag` y `modified` piden "solo si cambió"; vacíos, piden la página entera.
+    fn fetch(url: str, etag: str, modified: str) -> Page fails { FetchError }
 }
 
 pub layer HttpFetcher: Fetcher needs { http.Client } {
-    fn fetch(url: str) -> Page fails { FetchError } {
+    fn fetch(url: str, etag: str, modified: str) -> Page fails { FetchError } {
         try {
             let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 10_000 })
+            if !etag.is_empty() { req = req.with_header("if-none-match", etag.clone())? }
+            if !modified.is_empty() { req = req.with_header("if-modified-since", modified.clone())? }
             let resp = http.Client.execute(req)?
             let headers: Vec<Header> = []
             for h in resp.headers.entries() {
@@ -45,6 +48,8 @@ pub struct Options {
     pub max_pages: u64 = 10
     pub delay_ms: u64 = 500
     pub selectors: Selectors = Selectors {}
+    pub use_cache: bool = false
+    pub cache: Vec<Cached> = []
 }
 
 pub struct CrawlResult {
@@ -54,13 +59,15 @@ pub struct CrawlResult {
     pub captures: Vec<Capture> = []
     pub total_us: u64 = 0
     pub pauses_us: u64 = 0
+    pub not_modified: u64 = 0
+    pub fresh: Vec<Cached> = [] // páginas para guardar en la caché
 }
 
 // Pide una URL, mide cuánto tarda y guarda la captura, también cuando falla.
-fn measure(url: str, started_at: u64, mut captures: Vec<Capture>) -> Page needs { Fetcher, std.sys.Clock } fails { FetchError } {
+fn measure(url: str, etag: str, modified: str, started_at: u64, mut captures: Vec<Capture>) -> Page needs { Fetcher, std.sys.Clock } fails { FetchError } {
     let number = captures.len() + 1
     let before = std.sys.Clock.now()
-    let attempt = try Fetcher.fetch(url)
+    let attempt = try Fetcher.fetch(url, etag, modified)
     let us = (std.sys.Clock.now() - before) / 1000
     let start_us = (before - started_at) / 1000
     match attempt {
@@ -77,11 +84,65 @@ fn measure(url: str, started_at: u64, mut captures: Vec<Capture>) -> Page needs 
 
 fn disallowed_for(site_origin: str, started_at: u64, mut captures: Vec<Capture>) -> Vec<str> needs { Fetcher, std.sys.Clock } {
     try {
-        let r = measure("$site_origin/robots.txt", started_at, mut captures)?
+        let r = measure("$site_origin/robots.txt", "", "", started_at, mut captures)?
         if r.status == 200 { parse_robots(r.body) } else { [] }
     } catch {
         _ => []
     }
+}
+
+// Cabecera de respuesta sin distinguir mayúsculas, o "".
+pub fn header_of(headers: Vec<Header>, name: str) -> str {
+    let found: str = ""
+    for h in headers {
+        if found.is_empty() && std.text.eq_ignore_ascii_case(h.name, name) { found.push(h.value) }
+    }
+    found
+}
+
+pub const MAX_RETRIES: u64 = 2
+const MAX_RETRY_AFTER_S: u64 = 30
+
+// Cuánto esperar antes de reintentar, o .None si no se debe.
+// Se reintentan los fallos pasajeros (red, 502, 504). Un 429 o 503 solo si el sitio
+// dice cuándo volver. Un CAPTCHA o un 403 nunca: insistir no es la forma de pasar.
+pub fn retry_wait(status: u16, failed: bool, retry_after: str, body: str, retried: u64) -> Option<u64> {
+    if retried >= MAX_RETRIES || detect_block(200, body) is .Some(_) { return .None }
+    if failed || status == 502 || status == 504 {
+        let ms: u64 = if retried == 0 { 1000 } else { 2000 }
+        return .Some(ms)
+    }
+    if status == 429 || status == 503 {
+        let seconds = std.num.parse_u64(retry_after) ?? MAX_RETRY_AFTER_S + 1
+        if seconds <= MAX_RETRY_AFTER_S { return .Some(std.num.max(seconds, 1u64) * 1000) }
+    }
+    .None
+}
+
+// Pide una URL y reintenta lo pasajero. Cada intento queda en las capturas.
+fn measure_retrying(url: str, etag: str, modified: str, started_at: u64, mut res: CrawlResult) -> Page needs { Fetcher, std.sys.Clock } fails { FetchError } {
+    let retried: u64 = 0
+    while true {
+        let attempt = try measure(url, etag, modified, started_at, mut res.captures)
+        let wait: Option<u64> = .None
+        match attempt {
+            .Ok(p) => wait = retry_wait(p.status, false, header_of(p.headers, "retry-after"), p.body, retried)
+            .Err(_) => wait = retry_wait(0, true, "", "", retried)
+        }
+        if wait is .Some(ms) {
+            retried = retried + 1
+            res.warnings.push("$url: reintento $retried de $MAX_RETRIES tras esperar $ms ms")
+            let before = std.sys.Clock.now()
+            std.time.sleep(std.time.millis(ms.to_i64()))
+            res.pauses_us = res.pauses_us + (std.sys.Clock.now() - before) / 1000
+            continue
+        }
+        match attempt {
+            .Ok(p) => return p
+            .Err(e) => fail e
+        }
+    }
+    fail FetchError { cause: "no se pudo descargar" }
 }
 
 // Recorre el sitio en anchura: una sola vez cada URL, sin salir del origen inicial.
@@ -112,16 +173,44 @@ pub fn crawl(options: Options) -> CrawlResult needs { Fetcher, std.sys.Clock } {
         res.pauses_us = res.pauses_us + (std.sys.Clock.now() - before_pause) / 1000
         requested = requested + 1
         try {
-            let page = measure(url, started_at, mut res.captures)?
-            if detect_block(page.status, page.body) is .Some(reason) {
+            let etag: str = ""
+            let modified: str = ""
+            let stored: str = ""
+            if options.use_cache {
+                for c in options.cache {
+                    if c.url == url {
+                        etag.push(c.etag)
+                        modified.push(c.modified)
+                        stored.push(c.body)
+                    }
+                }
+            }
+            let page = measure_retrying(url, etag, modified, started_at, mut res)?
+            let status = page.status
+            let body: str = ""
+            if status == 304 && !(etag.is_empty() && modified.is_empty()) {
+                status = 200
+                body.push(stored)
+                res.not_modified = res.not_modified + 1
+            } else {
+                body.push(page.body)
+                if status == 200 && options.use_cache {
+                    let new_etag = header_of(page.headers, "etag")
+                    let new_modified = header_of(page.headers, "last-modified")
+                    if !new_etag.is_empty() || !new_modified.is_empty() {
+                        res.fresh.push(Cached { url: url.clone(), etag: new_etag, modified: new_modified, body: page.body.clone() })
+                    }
+                }
+            }
+            if detect_block(status, body) is .Some(reason) {
                 res.warnings.push("$url: $reason. El rastreo se detiene; no se intenta saltar la protección.")
                 break
             }
-            if page.status != 200 {
-                res.warnings.push("$url: el servidor respondió ${page.status}")
+            if status != 200 {
+                res.warnings.push("$url: el servidor respondió $status")
             } else {
                 res.visited.push(url.clone())
-                let nodes = parse_html(page.body)
+                let nodes = parse_html(body)
                 let ex = extract(nodes, options.selectors, url)
                 for r in move ex.records { res.records.push(move r) }
                 for a in move ex.invalid { res.warnings.push(move a) }
